@@ -4,34 +4,47 @@
     "$className": "DataModel",
 
     "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+
       "Shared": {
         "$path": "src/shared"
       },
 
       "Packages": {
         "$path": "Packages"
+      },
+
+      "Network": {
+        "$className": "Folder"
       }
     },
 
     "ServerScriptService": {
+      "$className": "ServerScriptService",
+
       "Server": {
         "$path": "src/server"
       }
     },
 
     "StarterPlayer": {
+      "$className": "StarterPlayer",
+
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
+
         "Client": {
-          "$className": "Folder",
           "$path": "src/client"
         }
       }
     },
 
     "Workspace": {
+      "$className": "Workspace",
+
       "Baseplate": {
         "$className": "Part",
+
         "$properties": {
           "Anchored": true,
           "Locked": true,
@@ -55,6 +68,8 @@
     },
 
     "Lighting": {
+      "$className": "Lighting",
+
       "$properties": {
         "Ambient": [
           0,
@@ -68,7 +83,7 @@
     },
 
     "SoundService": {
-      "$properties": {}
+      "$className": "SoundService"
     }
   }
 }
