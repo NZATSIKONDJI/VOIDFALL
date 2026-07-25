@@ -1,1 +1,1 @@
-print("VOIDFALL CLIENT DÉMARRÉ")
+print("VOIDFALL Server démarré")

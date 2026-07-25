@@ -6,3 +6,26 @@
 /*.rbxl.lock
 
 sourcemap.json
+
+# Wally
+Packages/
+wally.lock
+
+# Rojo
+*.rbxl
+*.rbxlx
+*.rbxm
+*.rbxmx
+
+# VS Code
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Temporary
+temp/
