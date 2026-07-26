@@ -12,7 +12,6 @@ local PlayerService = require(
 )
 
 
-local InventoryService = {}
 
 function InventoryService:HasItem(player, itemId, amount)
 	amount = amount or 1
@@ -68,7 +67,7 @@ function InventoryService:AddItem(player, itemId, amount)
 		"Nouveau total :",
 		playerData.Inventory[itemId]
 	)
-
+	self:SyncInventory(player)
 	return true
 end
 
@@ -93,9 +92,33 @@ function InventoryService:RemoveItem(player, itemId, amount)
 		amount,
 		"Restant :",
 		playerData.Inventory[itemId]
+
 	)
+	   self:SyncInventory(player)
 
 	return true
+end
+function InventoryService:SyncInventory(player)
+	local playerData = PlayerService:GetPlayerData(player)
+
+	if not playerData or not playerData.Inventory then
+		return
+	end
+
+	player:SetAttribute(
+		"Inventory_Berries",
+		playerData.Inventory.Berries or 0
+	)
+
+	player:SetAttribute(
+		"Inventory_WaterBottle",
+		playerData.Inventory.WaterBottle or 0
+	)
+
+	player:SetAttribute(
+		"Inventory_CookedMeat",
+		playerData.Inventory.CookedMeat or 0
+	)
 end
 
 return InventoryService

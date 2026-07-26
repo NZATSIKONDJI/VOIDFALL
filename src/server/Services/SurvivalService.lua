@@ -7,8 +7,8 @@ local StatService = require(script.Parent.StatService)
 local SurvivalService = {}
 
 -- Perte par seconde
-local HUNGER_DRAIN_PER_SECOND =10
-local THIRST_DRAIN_PER_SECOND = 15
+local HUNGER_DRAIN_PER_SECOND = 0.25
+local THIRST_DRAIN_PER_SECOND = 0.35
 
 -- Dégâts lorsqu'une statistique atteint zéro
 local STARVATION_DAMAGE = 5

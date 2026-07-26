@@ -5,14 +5,20 @@ local SprintController = require(
 local HUDController = require(
 	script.Parent.Controllers.HUDController
 )
+
 local ConsumableController = require(
 	script.Parent.Controllers.ConsumableController
+)
+
+local InventoryController = require(
+	script.Parent.Controllers.InventoryController
 )
 
 local controllers = {
 	SprintController,
 	HUDController,
-	ConsumableController
+	ConsumableController,
+	InventoryController,
 }
 
 for _, controller in ipairs(controllers) do
