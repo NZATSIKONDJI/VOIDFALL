@@ -34,7 +34,14 @@ local SLOT_PADDING = 8
 
 local currentInventory = nil
 local inventoryOpen = false
-local selectedMoveSlot = nil
+local pressedSlot = nil
+local pressedView = nil
+local pressPosition = nil
+local dragging = false
+local dragSourceSlot = nil
+local hoveredDropSlot = nil
+local hoveredDropView = nil
+local DRAG_THRESHOLD = 7
 
 local screenGui
 local inventoryWindow
@@ -46,6 +53,10 @@ local descriptionName
 local descriptionCategory
 local descriptionText
 local descriptionStack
+local dragGhost
+local dragGhostIcon
+local dragGhostFallback
+local dragGhostQuantity
 
 local inventorySlots = {}
 local hotbarSlots = {}
@@ -75,6 +86,13 @@ local itemSymbols = {
 	Stone = "⬟",
 	Fiber = "≋",
 }
+
+
+local function getPointerPosition()
+	-- Le ScreenGui utilise IgnoreGuiInset = true.
+	-- AbsolutePosition et GetMouseLocation utilisent donc les mêmes coordonnées écran.
+	return UserInputService:GetMouseLocation()
+end
 
 local categoryNames = {
 	Consumable = "Consommable",
@@ -228,7 +246,13 @@ local function createSlot(parent, slotIndex, isHotbar)
 	button.BackgroundColor3 = Color3.fromRGB(31, 33, 31)
 	button.BorderSizePixel = 0
 	button.AutoButtonColor = false
+	button.Active = true
 	button.Text = ""
+	button:SetAttribute("InventorySlotIndex", slotIndex)
+	button:SetAttribute(
+		"InventorySlotView",
+		isHotbar and "Hotbar" or "Inventory"
+	)
 	button.Parent = parent
 
 	createCorner(button, 7)
@@ -243,7 +267,7 @@ local function createSlot(parent, slotIndex, isHotbar)
 	local slotNumber = createTextLabel(
 		button,
 		"SlotNumber",
-		tostring(slotIndex)
+		isHotbar and (hotbarLabels[slotIndex] or tostring(slotIndex)) or tostring(slotIndex)
 	)
 
 	slotNumber.Position = UDim2.fromOffset(6, 4)
@@ -324,6 +348,11 @@ selectedIndicator.Position = UDim2.fromScale(0.5, 1)
 	}
 
 	button.MouseEnter:Connect(function()
+		-- On mémorise directement le slot survolé.
+		-- Le drop ne dépend plus d'un calcul de coordonnées.
+		hoveredDropSlot = slotIndex
+		hoveredDropView = slot
+
 		local slotData = getSlotData(slotIndex)
 
 		if slotData then
@@ -334,12 +363,19 @@ selectedIndicator.Position = UDim2.fromScale(0.5, 1)
 			button,
 			TweenInfo.new(0.1),
 			{
-				BackgroundColor3 = Color3.fromRGB(42, 45, 41),
+				BackgroundColor3 = dragging
+					and Color3.fromRGB(58, 62, 54)
+					or Color3.fromRGB(42, 45, 41),
 			}
 		):Play()
 	end)
 
 	button.MouseLeave:Connect(function()
+		if hoveredDropView == slot then
+			hoveredDropSlot = nil
+			hoveredDropView = nil
+		end
+
 		TweenService:Create(
 			button,
 			TweenInfo.new(0.1),
@@ -366,6 +402,50 @@ local function createInterface()
 	screenGui.DisplayOrder = 20
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
+
+	dragGhost = Instance.new("Frame")
+	dragGhost.Name = "DragGhost"
+	dragGhost.AnchorPoint = Vector2.new(0.5, 0.5)
+	dragGhost.Size = UDim2.fromOffset(SLOT_SIZE, SLOT_SIZE)
+	dragGhost.BackgroundColor3 = Color3.fromRGB(37, 40, 36)
+	dragGhost.BackgroundTransparency = 0.08
+	dragGhost.BorderSizePixel = 0
+	dragGhost.Active = false
+	dragGhost.Selectable = false
+	dragGhost.Visible = false
+	dragGhost.ZIndex = 100
+	dragGhost.Parent = screenGui
+	createCorner(dragGhost, 8)
+	createStroke(dragGhost, Color3.fromRGB(205, 174, 74), 2, 0)
+
+	dragGhostIcon = Instance.new("ImageLabel")
+	dragGhostIcon.Name = "Icon"
+	dragGhostIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	dragGhostIcon.Position = UDim2.fromScale(0.5, 0.45)
+	dragGhostIcon.Size = UDim2.fromOffset(52, 52)
+	dragGhostIcon.BackgroundTransparency = 1
+	dragGhostIcon.Image = ""
+	dragGhostIcon.ScaleType = Enum.ScaleType.Fit
+	dragGhostIcon.ZIndex = 101
+	dragGhostIcon.Parent = dragGhost
+
+	dragGhostFallback = createTextLabel(dragGhost, "FallbackIcon", "")
+	dragGhostFallback.AnchorPoint = Vector2.new(0.5, 0.5)
+	dragGhostFallback.Position = UDim2.fromScale(0.5, 0.45)
+	dragGhostFallback.Size = UDim2.fromOffset(48, 48)
+	dragGhostFallback.TextSize = 31
+	dragGhostFallback.Font = Enum.Font.GothamBold
+	dragGhostFallback.ZIndex = 101
+
+	dragGhostQuantity = createTextLabel(dragGhost, "Quantity", "")
+	dragGhostQuantity.AnchorPoint = Vector2.new(1, 1)
+	dragGhostQuantity.Position = UDim2.new(1, -7, 1, -6)
+	dragGhostQuantity.Size = UDim2.fromOffset(48, 20)
+	dragGhostQuantity.TextXAlignment = Enum.TextXAlignment.Right
+	dragGhostQuantity.TextYAlignment = Enum.TextYAlignment.Bottom
+	dragGhostQuantity.TextSize = 14
+	dragGhostQuantity.Font = Enum.Font.GothamBold
+	dragGhostQuantity.ZIndex = 102
 
 	local darkOverlay = Instance.new("TextButton")
 
@@ -654,6 +734,152 @@ end
 
 local darkOverlayReference
 
+local function resetDragHighlights()
+	for _, slot in pairs(inventorySlots) do
+		if slot and slot.Button then
+			slot.Button.BackgroundColor3 = Color3.fromRGB(31, 33, 31)
+		end
+	end
+
+	for _, slot in pairs(hotbarSlots) do
+		if slot and slot.Button then
+			slot.Button.BackgroundColor3 = Color3.fromRGB(31, 33, 31)
+		end
+	end
+end
+
+local function hideDragGhost()
+	if dragGhost then
+		dragGhost.Visible = false
+	end
+
+	resetDragHighlights()
+	dragging = false
+	dragSourceSlot = nil
+	pressedSlot = nil
+	pressedView = nil
+	pressPosition = nil
+end
+
+local function showDragGhost(slotIndex, mousePosition)
+	local slotData = getSlotData(slotIndex)
+
+	if not slotData or not dragGhost then
+		return false
+	end
+
+	local itemData = getItemData(slotData.ItemId)
+	local iconAsset = itemData and itemData.Icon or ""
+	local hasImageIcon = type(iconAsset) == "string"
+		and iconAsset ~= ""
+		and iconAsset ~= "rbxassetid://0"
+
+	dragGhostIcon.Image = hasImageIcon and iconAsset or ""
+	dragGhostIcon.Visible = hasImageIcon
+	dragGhostFallback.Text = hasImageIcon and "" or getItemSymbol(slotData.ItemId)
+	dragGhostFallback.Visible = not hasImageIcon
+	dragGhostQuantity.Text = "x" .. tostring(slotData.Quantity or 0)
+	dragGhost.Position = UDim2.fromOffset(mousePosition.X, mousePosition.Y)
+	dragGhost.Visible = true
+
+	return true
+end
+
+local function beginDrag(mousePosition)
+	if dragging or not pressedSlot or not getSlotData(pressedSlot) then
+		return
+	end
+
+	dragging = showDragGhost(pressedSlot, mousePosition)
+
+	if not dragging then
+		return
+	end
+
+	dragSourceSlot = pressedSlot
+end
+
+local function moveDrag(mousePosition)
+	if not pressedSlot or not pressPosition then
+		return
+	end
+
+	if not dragging then
+		local distance = (mousePosition - pressPosition).Magnitude
+
+		if distance < DRAG_THRESHOLD then
+			return
+		end
+
+		beginDrag(mousePosition)
+	end
+
+	if dragging then
+		dragGhost.Position = UDim2.fromOffset(mousePosition.X, mousePosition.Y)
+	end
+end
+
+local function finishDrag(_mousePosition)
+	if not pressedSlot then
+		return
+	end
+
+	local sourceSlot = dragSourceSlot or pressedSlot
+	local sourceView = pressedView
+	local wasDragging = dragging
+	local targetSlot = hoveredDropSlot
+
+	print(
+		"[InventoryController] Drop :",
+		"source =",
+		sourceSlot,
+		"cible =",
+		targetSlot
+	)
+
+	hideDragGhost()
+
+	if wasDragging then
+		if targetSlot and targetSlot ~= sourceSlot then
+			print(
+				"[InventoryController] Envoi MoveInventoryItem :",
+				sourceSlot,
+				"->",
+				targetSlot
+			)
+
+			MoveInventoryItem:FireServer(sourceSlot, targetSlot)
+			clearDescription()
+		elseif targetSlot == sourceSlot then
+			showDescription(sourceSlot)
+		else
+			warn(
+				"[InventoryController] Aucun slot ciblé au drop"
+			)
+		end
+
+		hoveredDropSlot = nil
+		hoveredDropView = nil
+
+		return
+	end
+
+	if sourceView and sourceView.IsHotbar then
+		InventoryController:SelectHotbarSlot(sourceSlot)
+
+		if inventoryOpen then
+			showDescription(sourceSlot)
+		end
+	elseif inventoryOpen and getSlotData(sourceSlot) then
+		showDescription(sourceSlot)
+	else
+		clearDescription()
+	end
+
+	hoveredDropSlot = nil
+	hoveredDropView = nil
+end
+
 local function updateSlotVisual(slot, slotData)
 	if not slot then
 		return
@@ -708,19 +934,8 @@ local function updateSlotVisual(slot, slotData)
 		slot.ItemName.Text = slotData.ItemId
 	end
 
-	if selectedMoveSlot == slot.SlotIndex
-		and not slot.IsHotbar
-	then
-		slot.Stroke.Color =
-			Color3.fromRGB(205, 174, 74)
-
-		slot.Stroke.Thickness = 2
-	else
-		slot.Stroke.Color =
-			Color3.fromRGB(78, 81, 74)
-
-		slot.Stroke.Thickness = 1
-	end
+	slot.Stroke.Color = Color3.fromRGB(78, 81, 74)
+	slot.Stroke.Thickness = 1
 end
 
 function InventoryController:UpdateInterface()
@@ -765,9 +980,6 @@ function InventoryController:UpdateInterface()
 		end
 	end
 
-	if selectedMoveSlot then
-		showDescription(selectedMoveSlot)
-	end
 end
 
 function InventoryController:SetInventoryOpen(isOpen)
@@ -806,7 +1018,7 @@ function InventoryController:SetInventoryOpen(isOpen)
 			inventoryWindow.Visible
 		)
 	else
-		selectedMoveSlot = nil
+		hideDragGhost()
 		clearDescription()
 		self:UpdateInterface()
 
@@ -840,84 +1052,68 @@ function InventoryController:SelectHotbarSlot(slotIndex)
 	SelectInventorySlot:FireServer(slotIndex)
 end
 
-function InventoryController:HandleInventorySlotClick(slotIndex)
-	
-    print(
-	"[InventoryController] Déplacement demandé :",
-	"slot cliqué =",
-	slotIndex,
-	"slot source =",
-	selectedMoveSlot
-)
-    
-    local slotData = getSlotData(slotIndex)
-
-
-	if not selectedMoveSlot then
-		if not slotData then
-			clearDescription()
-			return
-		end
-
-		selectedMoveSlot = slotIndex
-		showDescription(slotIndex)
-		self:UpdateInterface()
-
-		return
-	end
-
-	if selectedMoveSlot == slotIndex then
-		selectedMoveSlot = nil
-		showDescription(slotIndex)
-		self:UpdateInterface()
-
-		return
-	end
-
-	MoveInventoryItem:FireServer(
-		selectedMoveSlot,
-		slotIndex
-	)
-
-	selectedMoveSlot = nil
-	clearDescription()
-end
-
 function InventoryController:ConnectSlotButtons()
+	local function connectSlot(slotIndex, slot)
+		slot.Button.InputBegan:Connect(function(input)
+			local isPrimaryInput =
+				input.UserInputType == Enum.UserInputType.MouseButton1
+				or input.UserInputType == Enum.UserInputType.Touch
+
+			if not isPrimaryInput then
+				return
+			end
+
+			if not slot.IsHotbar and not inventoryOpen then
+				return
+			end
+
+			pressedSlot = slotIndex
+			pressedView = slot
+			pressPosition = getPointerPosition()
+			dragging = false
+			dragSourceSlot = nil
+		end)
+
+		if not slot.IsHotbar then
+			slot.Button.MouseButton2Click:Connect(function()
+				if type(self.HandleSplitSlotClick) == "function" then
+					self:HandleSplitSlotClick(slotIndex)
+				end
+			end)
+		end
+	end
+
 	for slotIndex, slot in pairs(inventorySlots) do
-		slot.Button.MouseButton1Click:Connect(function()
-			print(
-				"[InventoryController] Clic sur le slot :",
-				slotIndex
-			)
-
-			self:HandleInventorySlotClick(slotIndex)
-		end)
-
-		slot.Button.MouseButton2Click:Connect(function()
-			print(
-				"[InventoryController] Clic droit sur le slot :",
-				slotIndex
-			)
-
-			self:HandleSplitSlotClick(slotIndex)
-		end)
+		connectSlot(slotIndex, slot)
 	end
 
 	for slotIndex, slot in pairs(hotbarSlots) do
-		slot.Button.MouseButton1Click:Connect(function()
-			print(
-				"[InventoryController] Clic hotbar :",
-				slotIndex
-			)
-
-			self:SelectHotbarSlot(slotIndex)
-
-			if inventoryOpen then
-				showDescription(slotIndex)
-			end
-		end)
+		connectSlot(slotIndex, slot)
 	end
+
+	UserInputService.InputChanged:Connect(function(input)
+		local isPointerMovement =
+			input.UserInputType == Enum.UserInputType.MouseMovement
+			or input.UserInputType == Enum.UserInputType.Touch
+
+		if not isPointerMovement or not pressedSlot then
+			return
+		end
+
+		moveDrag(getPointerPosition())
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		local isPrimaryInput =
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+
+		if not isPrimaryInput or not pressedSlot then
+			return
+		end
+
+		finishDrag(getPointerPosition())
+	end)
 end
 
 function InventoryController:RequestInventory()
@@ -1030,13 +1226,17 @@ function InventoryController:BindInputs()
 			input.KeyCode.Name
 		)
 
-		if input.KeyCode ~= Enum.KeyCode.I then
+		local isInventoryKey =
+			input.KeyCode == Enum.KeyCode.Backquote
+			or input.KeyCode == Enum.KeyCode.I
+
+		if not isInventoryKey then
 			return
 		end
 
 		if UserInputService:GetFocusedTextBox() then
 			print(
-				"[InventoryController] I bloqué par une zone de texte"
+				"[InventoryController] Touche inventaire bloquée par une zone de texte"
 			)
 
 			return

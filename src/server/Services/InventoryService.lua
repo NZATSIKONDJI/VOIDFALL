@@ -634,6 +634,8 @@ function InventoryService:GetClientInventory(player)
 				ItemId = slotData.ItemId,
 				Quantity = slotData.Quantity,
 			}
+		else
+			clientInventory.Slots[slotIndex] = false
 		end
 	end
 
