@@ -23,16 +23,34 @@ function PlayerService:CreatePlayerData(player)
 		MaxStamina = 100,
 
 		Inventory = {
-		Berries = 500,
-		WaterBottle = 500,
-		CookedMeat = 500,
+	MaxSlots = 24,
+	HotbarSlots = 6,
+	SelectedSlot = 1,
+
+	Slots = {
+		[1] = {
+			ItemId = "Berries",
+			Quantity = 10,
+		},
+
+		[2] = {
+			ItemId = "WaterBottle",
+			Quantity = 5,
+		},
+
+		[3] = {
+			ItemId = "CookedMeat",
+			Quantity = 3,
+		},
+	},
+},
 		
 		IsRunning = false,
 		
-		},
+		}
 		
-	}
-
+	
+	
 	player:SetAttribute("Health", 100)
 	player:SetAttribute("MaxHealth", 100)
 

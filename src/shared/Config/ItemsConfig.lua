@@ -1,0 +1,134 @@
+local ItemsConfig = {
+	Berries = {
+		Id = "Berries",
+		DisplayName = "Baies sauvages",
+		Description = "Des baies comestibles qui restaurent légèrement la faim.",
+		Category = "Consumable",
+
+		MaxStack = 20,
+
+		-- Remplacer par l'Asset ID Roblox après import
+		Icon = "rbxassetid://94613311023376",
+
+		Consumable = {
+			Hunger = 15,
+			Thirst = 0,
+			Health = 0,
+			Stamina = 0,
+		},
+	},
+
+	WaterBottle = {
+		Id = "WaterBottle",
+		DisplayName = "Bouteille d'eau",
+		Description = "Une bouteille d'eau qui restaure la soif.",
+		Category = "Consumable",
+
+		MaxStack = 10,
+
+		Icon = "rbxassetid://137975752555061",
+
+		Consumable = {
+			Hunger = 0,
+			Thirst = 35,
+			Health = 0,
+			Stamina = 0,
+		},
+	},
+
+	CookedMeat = {
+		Id = "CookedMeat",
+		DisplayName = "Viande cuite",
+		Description = "Une viande cuite qui restaure fortement la faim.",
+		Category = "Consumable",
+
+		MaxStack = 10,
+
+		Icon = "rbxassetid://94613311023376",
+
+		Consumable = {
+			Hunger = 40,
+			Thirst = 0,
+			Health = 5,
+			Stamina = 0,
+		},
+	},
+
+	Wood = {
+		Id = "Wood",
+		DisplayName = "Bois",
+		Description = "Une ressource utilisée pour fabriquer et construire.",
+		Category = "Resource",
+
+		MaxStack = 50,
+
+		Icon = "rbxassetid://119799293275170",
+	},
+
+	Stone = {
+		Id = "Stone",
+		DisplayName = "Pierre",
+		Description = "Une ressource solide utilisée pour fabriquer des outils.",
+		Category = "Resource",
+
+		MaxStack = 50,
+
+		Icon = "rbxassetid://88887098707097",
+	},
+
+	Fiber = {
+		Id = "Fiber",
+		DisplayName = "Fibre",
+		Description = "Une fibre végétale utilisée dans plusieurs fabrications.",
+		Category = "Resource",
+
+		MaxStack = 50,
+
+		Icon = "rbxassetid://1205589861925090",
+	},
+}
+
+function ItemsConfig.GetItem(itemId)
+	if type(itemId) ~= "string" then
+		return nil
+	end
+
+	return ItemsConfig[itemId]
+end
+
+function ItemsConfig.IsValidItem(itemId)
+	return ItemsConfig.GetItem(itemId) ~= nil
+end
+
+function ItemsConfig.GetMaxStack(itemId)
+	local item = ItemsConfig.GetItem(itemId)
+
+	if not item then
+		return 0
+	end
+
+	return item.MaxStack or 1
+end
+
+function ItemsConfig.IsConsumable(itemId)
+	local item = ItemsConfig.GetItem(itemId)
+
+	if not item then
+		return false
+	end
+
+	return item.Category == "Consumable"
+		and type(item.Consumable) == "table"
+end
+
+function ItemsConfig.GetIcon(itemId)
+	local item = ItemsConfig.GetItem(itemId)
+
+	if not item then
+		return ""
+	end
+
+	return item.Icon or ""
+end
+
+return ItemsConfig

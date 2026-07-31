@@ -1,51 +1,18 @@
-local ConsumablesConfig = {
-	Berries = {
-		DisplayName = "Baies sauvages",
-		Category = "Food",
+local ItemsConfig = require(
+	script.Parent:WaitForChild("ItemsConfig")
+)
 
-		Effects = {
-			Hunger = 15,
-		},
-	},
+local ConsumablesConfig = {}
 
-	CookedMeat = {
-		DisplayName = "Viande cuite",
-		Category = "Food",
-
-		Effects = {
-			Hunger = 40,
-			Health = 5,
-		},
-	},
-
-	WaterBottle = {
-		DisplayName = "Bouteille d\'eau",
-		Category = "Drink",
-
-		Effects = {
-			Thirst = 35,
-		},
-	},
-
-	FullCanteen = {
-		DisplayName = "Gourde pleine",
-		Category = "Drink",
-
-		Effects = {
-			Thirst = 65,
-		},
-	},
-
-	SurvivalRation = {
-		DisplayName = "Ration de survie",
-		Category = "Food",
-
-		Effects = {
-			Hunger = 30,
-			Thirst = 10,
-			Health = 10,
-		},
-	},
-}
+for itemId, itemData in pairs(ItemsConfig) do
+	if type(itemData) == "table"
+		and itemData.Category == "Consumable"
+	then
+		ConsumablesConfig[itemId] = {
+			DisplayName = itemData.DisplayName,
+			Effects = itemData.Consumable,
+		}
+	end
+end
 
 return ConsumablesConfig

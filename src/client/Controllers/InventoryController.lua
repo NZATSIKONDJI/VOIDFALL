@@ -1,38 +1,88 @@
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local ContextActionService = game:GetService("ContextActionService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ConfigFolder = Shared:WaitForChild("Config")
+local ItemsConfig = require(
+	ConfigFolder:WaitForChild("ItemsConfig")
+)
+
+local Network = ReplicatedStorage:WaitForChild("Network")
+
+local GetInventory = Network:WaitForChild("GetInventory")
+local InventoryUpdated = Network:WaitForChild("InventoryUpdated")
+local MoveInventoryItem = Network:WaitForChild("MoveInventoryItem")
+local SelectInventorySlot = Network:WaitForChild("SelectInventorySlot")
 
 local InventoryController = {}
 
-local player = Players.LocalPlayer
+local INVENTORY_SLOT_COUNT = 24
+local HOTBAR_SLOT_COUNT = 6
+local INVENTORY_COLUMNS = 6
 
-local initialized = false
-local started = false
+local ACTION_PRIORITY = Enum.ContextActionPriority.High.Value + 1
+local ACTION_NAME = "InventoryHotbarSelection"
 
-local slots = {}
+local SLOT_SIZE = 74
+local SLOT_PADDING = 8
 
-local CONSUMABLES = {
-	{
-		ItemId = "Berries",
-		DisplayName = "Baies",
-		KeyText = "1",
-		AttributeName = "Inventory_Berries",
-		IconText = "🍒",
-	},
+local currentInventory = nil
+local inventoryOpen = false
+local selectedMoveSlot = nil
 
-	{
-		ItemId = "WaterBottle",
-		DisplayName = "Eau",
-		KeyText = "2",
-		AttributeName = "Inventory_WaterBottle",
-		IconText = "💧",
-	},
+local screenGui
+local inventoryWindow
+local inventoryGrid
+local hotbarFrame
+local descriptionFrame
 
-	{
-		ItemId = "CookedMeat",
-		DisplayName = "Viande",
-		KeyText = "3",
-		AttributeName = "Inventory_CookedMeat",
-		IconText = "🥩",
-	},
+local descriptionName
+local descriptionCategory
+local descriptionText
+local descriptionStack
+
+local inventorySlots = {}
+local hotbarSlots = {}
+
+local keyCodes = {
+	[Enum.KeyCode.One] = 1,
+	[Enum.KeyCode.Two] = 2,
+	[Enum.KeyCode.Three] = 3,
+	[Enum.KeyCode.Four] = 4,
+	[Enum.KeyCode.Five] = 5,
+	[Enum.KeyCode.Six] = 6,
+
+}
+local hotbarLabels = {
+	[1] = "&",
+	[2] = "é",
+	[3] = '"',
+	[4] = "'",
+	[5] = "(",
+	[6] = "-",
+}
+local itemSymbols = {
+	Berries = "●",
+	WaterBottle = "▰",
+	CookedMeat = "◆",
+	Wood = "▥",
+	Stone = "⬟",
+	Fiber = "≋",
+}
+
+local categoryNames = {
+	Consumable = "Consommable",
+	Resource = "Ressource",
+	Tool = "Outil",
+	Weapon = "Arme",
+	Building = "Construction",
+	Armor = "Équipement",
 }
 
 local function createCorner(parent, radius)
@@ -43,300 +93,988 @@ local function createCorner(parent, radius)
 	return corner
 end
 
-local function createStroke(parent)
+local function createStroke(parent, color, thickness, transparency)
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(115, 115, 115)
-	stroke.Transparency = 0.35
-	stroke.Thickness = 1
+	stroke.Color = color
+	stroke.Thickness = thickness or 1
+	stroke.Transparency = transparency or 0
 	stroke.Parent = parent
 
 	return stroke
 end
 
-local function createTextLabel(name, parent)
+local function createPadding(parent, top, bottom, left, right)
+	local padding = Instance.new("UIPadding")
+
+	padding.PaddingTop = UDim.new(0, top or 0)
+	padding.PaddingBottom = UDim.new(0, bottom or 0)
+	padding.PaddingLeft = UDim.new(0, left or 0)
+	padding.PaddingRight = UDim.new(0, right or 0)
+
+	padding.Parent = parent
+
+	return padding
+end
+
+local function createTextLabel(parent, name, text)
 	local label = Instance.new("TextLabel")
 
 	label.Name = name
 	label.BackgroundTransparency = 1
 	label.BorderSizePixel = 0
-
-	label.Font = Enum.Font.GothamMedium
-	label.TextColor3 = Color3.fromRGB(240, 240, 240)
-	label.TextScaled = false
+	label.Text = text or ""
+	label.TextColor3 = Color3.fromRGB(232, 232, 226)
 	label.TextSize = 14
-
+	label.Font = Enum.Font.Gotham
 	label.Parent = parent
 
 	return label
 end
 
-local function createSlot(consumable, parent)
-	local slot = Instance.new("Frame")
-
-	slot.Name = consumable.ItemId .. "Slot"
-
-	slot.Size = UDim2.fromOffset(150, 72)
-
-	slot.BackgroundColor3 = Color3.fromRGB(24, 27, 31)
-	slot.BackgroundTransparency = 0.12
-	slot.BorderSizePixel = 0
-
-	slot.Parent = parent
-
-	createCorner(slot, 8)
-	createStroke(slot)
-
-	local keyBackground = Instance.new("Frame")
-
-	keyBackground.Name = "KeyBackground"
-
-	keyBackground.AnchorPoint = Vector2.new(0, 0)
-	keyBackground.Position = UDim2.fromOffset(7, 7)
-	keyBackground.Size = UDim2.fromOffset(25, 25)
-
-	keyBackground.BackgroundColor3 = Color3.fromRGB(54, 58, 65)
-	keyBackground.BackgroundTransparency = 0.05
-	keyBackground.BorderSizePixel = 0
-
-	keyBackground.Parent = slot
-
-	createCorner(keyBackground, 5)
-
-	local keyLabel = createTextLabel(
-		"KeyLabel",
-		keyBackground
-	)
-
-	keyLabel.Size = UDim2.fromScale(1, 1)
-	keyLabel.Text = consumable.KeyText
-	keyLabel.TextSize = 13
-	keyLabel.Font = Enum.Font.GothamBold
-
-	local iconLabel = createTextLabel(
-		"IconLabel",
-		slot
-	)
-
-	iconLabel.AnchorPoint = Vector2.new(0, 0.5)
-	iconLabel.Position = UDim2.new(0, 12, 0.5, 8)
-	iconLabel.Size = UDim2.fromOffset(34, 34)
-
-	iconLabel.Text = consumable.IconText
-	iconLabel.TextSize = 24
-	iconLabel.Font = Enum.Font.GothamBold
-
-	local nameLabel = createTextLabel(
-		"NameLabel",
-		slot
-	)
-
-	nameLabel.Position = UDim2.fromOffset(48, 10)
-	nameLabel.Size = UDim2.new(1, -58, 0, 23)
-
-	nameLabel.Text = consumable.DisplayName
-	nameLabel.TextSize = 14
-	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-	nameLabel.Font = Enum.Font.GothamMedium
-
-	local quantityLabel = createTextLabel(
-		"QuantityLabel",
-		slot
-	)
-
-	quantityLabel.Position = UDim2.fromOffset(48, 36)
-	quantityLabel.Size = UDim2.new(1, -58, 0, 24)
-
-	quantityLabel.Text = "..."
-	quantityLabel.TextSize = 18
-	quantityLabel.TextXAlignment = Enum.TextXAlignment.Left
-	quantityLabel.Font = Enum.Font.GothamBold
-
-	slots[consumable.ItemId] = {
-		Frame = slot,
-		QuantityLabel = quantityLabel,
-		IconLabel = iconLabel,
-		NameLabel = nameLabel,
-	}
-end
-
-local function createHUD()
-	local playerGui = player:WaitForChild("PlayerGui")
-
-	local oldHUD = playerGui:FindFirstChild(
-		"ConsumablesHUD"
-	)
-
-	if oldHUD then
-		oldHUD:Destroy()
+local function getItemData(itemId)
+	if type(itemId) ~= "string" then
+		return nil
 	end
 
-	local screenGui = Instance.new("ScreenGui")
-
-	screenGui.Name = "ConsumablesHUD"
-	screenGui.ResetOnSpawn = false
-	screenGui.IgnoreGuiInset = true
-	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-
-	screenGui.Parent = playerGui
-
-	local mainFrame = Instance.new("Frame")
-
-	mainFrame.Name = "ConsumablesFrame"
-
-	mainFrame.AnchorPoint = Vector2.new(0.5, 1)
-	mainFrame.Position = UDim2.new(
-		0.5,
-		0,
-		1,
-		-24
-	)
-
-	mainFrame.Size = UDim2.fromOffset(480, 82)
-
-	mainFrame.BackgroundColor3 = Color3.fromRGB(
-		12,
-		14,
-		17
-	)
-
-	mainFrame.BackgroundTransparency = 0.22
-	mainFrame.BorderSizePixel = 0
-
-	mainFrame.Parent = screenGui
-
-	createCorner(mainFrame, 11)
-	createStroke(mainFrame)
-
-	local padding = Instance.new("UIPadding")
-
-	padding.PaddingLeft = UDim.new(0, 10)
-	padding.PaddingRight = UDim.new(0, 10)
-	padding.PaddingTop = UDim.new(0, 5)
-	padding.PaddingBottom = UDim.new(0, 5)
-
-	padding.Parent = mainFrame
-
-	local layout = Instance.new("UIListLayout")
-
-	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.HorizontalAlignment =
-		Enum.HorizontalAlignment.Center
-
-	layout.VerticalAlignment =
-		Enum.VerticalAlignment.Center
-
-	layout.Padding = UDim.new(0, 7)
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-
-	layout.Parent = mainFrame
-
-	for index, consumable in ipairs(CONSUMABLES) do
-		createSlot(consumable, mainFrame)
-
-		slots[consumable.ItemId].Frame.LayoutOrder =
-			index
-	end
-end
-
-local function getQuantity(attributeName)
-	local quantity = player:GetAttribute(
-		attributeName
-	)
-
-	if type(quantity) ~= "number" then
-		return 0
+	if type(ItemsConfig.GetItem) == "function" then
+		return ItemsConfig.GetItem(itemId)
 	end
 
-	return math.max(
-		0,
-		math.floor(quantity)
-	)
+	return ItemsConfig[itemId]
 end
 
-local function updateSlot(consumable)
-	local slotData = slots[consumable.ItemId]
+local function getSlotData(slotIndex)
+	if not currentInventory then
+		return nil
+	end
+
+	if type(currentInventory.Slots) ~= "table" then
+		return nil
+	end
+
+	return currentInventory.Slots[slotIndex]
+end
+
+local function getItemSymbol(itemId)
+	local configuredSymbol = itemSymbols[itemId]
+
+	if configuredSymbol then
+		return configuredSymbol
+	end
+
+	local itemData = getItemData(itemId)
+
+	if itemData and type(itemData.DisplayName) == "string" then
+		return string.upper(string.sub(itemData.DisplayName, 1, 1))
+	end
+
+	return "?"
+end
+
+local function clearDescription()
+	descriptionName.Text = "Aucun objet sélectionné"
+	descriptionCategory.Text = ""
+	descriptionText.Text =
+		"Sélectionne un objet pour afficher sa description."
+	descriptionStack.Text = ""
+end
+
+local function showDescription(slotIndex)
+	local slotData = getSlotData(slotIndex)
 
 	if not slotData then
+		clearDescription()
 		return
 	end
 
-	local quantity = getQuantity(
-		consumable.AttributeName
+	local itemData = getItemData(slotData.ItemId)
+
+	if not itemData then
+		descriptionName.Text = slotData.ItemId
+		descriptionCategory.Text = "Objet inconnu"
+		descriptionText.Text =
+			"Aucune configuration trouvée pour cet objet."
+		descriptionStack.Text =
+			"Quantité : " .. tostring(slotData.Quantity or 0)
+
+		return
+	end
+
+	descriptionName.Text =
+		itemData.DisplayName
+		or slotData.ItemId
+
+	descriptionCategory.Text =
+		categoryNames[itemData.Category]
+		or itemData.Category
+		or "Objet"
+
+	descriptionText.Text =
+		itemData.Description
+		or "Aucune description disponible."
+
+	descriptionStack.Text = string.format(
+		"Quantité : %d   |   Empilement maximal : %d",
+		slotData.Quantity or 0,
+		itemData.MaxStack or 1
+	)
+end
+
+local function createSlot(parent, slotIndex, isHotbar)
+	local button = Instance.new("TextButton")
+
+	button.Name = "Slot_" .. slotIndex
+	button.Size = UDim2.fromOffset(SLOT_SIZE, SLOT_SIZE)
+	button.BackgroundColor3 = Color3.fromRGB(31, 33, 31)
+	button.BorderSizePixel = 0
+	button.AutoButtonColor = false
+	button.Text = ""
+	button.Parent = parent
+
+	createCorner(button, 7)
+
+	local stroke = createStroke(
+		button,
+		Color3.fromRGB(78, 81, 74),
+		1,
+		0.15
 	)
 
-	if quantity == nil then
-		slotData.QuantityLabel.Text = "..."
+	local slotNumber = createTextLabel(
+		button,
+		"SlotNumber",
+		tostring(slotIndex)
+	)
+
+	slotNumber.Position = UDim2.fromOffset(6, 4)
+	slotNumber.Size = UDim2.fromOffset(20, 18)
+	slotNumber.TextXAlignment = Enum.TextXAlignment.Left
+	slotNumber.TextYAlignment = Enum.TextYAlignment.Top
+	slotNumber.TextColor3 = Color3.fromRGB(155, 158, 149)
+	slotNumber.TextSize = 11
+	slotNumber.Font = Enum.Font.GothamBold
+
+	local icon = Instance.new("ImageLabel")
+
+	icon.Name = "Icon"
+	icon.AnchorPoint = Vector2.new(0.5, 0.5)
+	icon.Position = UDim2.fromScale(0.5, 0.43)
+	icon.Size = UDim2.fromOffset(48, 48)
+	icon.BackgroundTransparency = 1
+	icon.BorderSizePixel = 0
+	icon.Image = ""
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.Parent = button
+
+	local fallbackIcon = createTextLabel(button, "FallbackIcon", "")
+
+	fallbackIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	fallbackIcon.Position = UDim2.fromScale(0.5, 0.43)
+	fallbackIcon.Size = UDim2.fromOffset(42, 42)
+	fallbackIcon.TextSize = 30
+	fallbackIcon.Font = Enum.Font.GothamBold
+	fallbackIcon.TextColor3 = Color3.fromRGB(213, 211, 194)
+
+	local quantity = createTextLabel(button, "Quantity", "")
+
+	quantity.AnchorPoint = Vector2.new(1, 1)
+	quantity.Position = UDim2.new(1, -6, 1, -5)
+	quantity.Size = UDim2.fromOffset(45, 20)
+	quantity.TextXAlignment = Enum.TextXAlignment.Right
+	quantity.TextYAlignment = Enum.TextYAlignment.Bottom
+	quantity.TextSize = 13
+	quantity.Font = Enum.Font.GothamBold
+	quantity.TextColor3 = Color3.fromRGB(245, 245, 238)
+
+	local itemName = createTextLabel(button, "ItemName", "")
+
+	itemName.AnchorPoint = Vector2.new(0.5, 1)
+	itemName.Position = UDim2.new(0.5, 0, 1, -5)
+	itemName.Size = UDim2.new(1, -14, 0, 18)
+	itemName.TextSize = 10
+	itemName.Font = Enum.Font.GothamMedium
+	itemName.TextColor3 = Color3.fromRGB(190, 192, 184)
+	itemName.TextTruncate = Enum.TextTruncate.AtEnd
+	itemName.Visible = not isHotbar
+
+	local selectedIndicator = Instance.new("Frame")
+
+	selectedIndicator.Name = "SelectedIndicator"
+	selectedIndicator.AnchorPoint = Vector2.new(0.5, 1)
+selectedIndicator.Position = UDim2.fromScale(0.5, 1)
+	selectedIndicator.Size = UDim2.new(1, -12, 0, 4)
+	selectedIndicator.BackgroundColor3 = Color3.fromRGB(205, 174, 74)
+	selectedIndicator.BorderSizePixel = 0
+	selectedIndicator.Visible = false
+	selectedIndicator.Parent = button
+
+	createCorner(selectedIndicator, 2)
+
+	local slot = {
+		Button = button,
+		Stroke = stroke,
+		Icon = icon,
+		FallbackIcon = fallbackIcon,
+		Quantity = quantity,
+		ItemName = itemName,
+		SelectedIndicator = selectedIndicator,
+		SlotNumber = slotNumber,
+		SlotIndex = slotIndex,
+		IsHotbar = isHotbar,
+	}
+
+	button.MouseEnter:Connect(function()
+		local slotData = getSlotData(slotIndex)
+
+		if slotData then
+			showDescription(slotIndex)
+		end
+
+		TweenService:Create(
+			button,
+			TweenInfo.new(0.1),
+			{
+				BackgroundColor3 = Color3.fromRGB(42, 45, 41),
+			}
+		):Play()
+	end)
+
+	button.MouseLeave:Connect(function()
+		TweenService:Create(
+			button,
+			TweenInfo.new(0.1),
+			{
+				BackgroundColor3 = Color3.fromRGB(31, 33, 31),
+			}
+		):Play()
+	end)
+
+	return slot
+end
+
+local function createInterface()
+	local previousGui = playerGui:FindFirstChild("InventoryHUD")
+
+	if previousGui then
+		previousGui:Destroy()
+	end
+
+	screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "InventoryHUD"
+	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true
+	screenGui.DisplayOrder = 20
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screenGui.Parent = playerGui
+
+	local darkOverlay = Instance.new("TextButton")
+
+	darkOverlay.Name = "DarkOverlay"
+	darkOverlay.Size = UDim2.fromScale(1, 1)
+	darkOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	darkOverlay.BackgroundTransparency = 0.45
+	darkOverlay.BorderSizePixel = 0
+	darkOverlay.Text = ""
+	darkOverlay.Visible = false
+	darkOverlay.AutoButtonColor = false
+	darkOverlay.Parent = screenGui
+
+	inventoryWindow = Instance.new("Frame")
+
+	inventoryWindow.Name = "InventoryWindow"
+	inventoryWindow.AnchorPoint = Vector2.new(0.5, 0.5)
+	inventoryWindow.Position = UDim2.fromScale(0.5, 0.47)
+	inventoryWindow.Size = UDim2.fromOffset(720, 490)
+	inventoryWindow.BackgroundColor3 = Color3.fromRGB(22, 24, 22)
+	inventoryWindow.BorderSizePixel = 0
+	inventoryWindow.Visible = false
+	inventoryWindow.Parent = screenGui
+
+	createCorner(inventoryWindow, 10)
+	createStroke(
+		inventoryWindow,
+		Color3.fromRGB(83, 86, 78),
+		1,
+		0.1
+	)
+
+	local title = createTextLabel(
+		inventoryWindow,
+		"Title",
+		"INVENTAIRE"
+	)
+
+	title.Position = UDim2.fromOffset(24, 15)
+	title.Size = UDim2.new(1, -100, 0, 36)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 23
+	title.TextColor3 = Color3.fromRGB(225, 221, 201)
+
+	local subtitle = createTextLabel(
+		inventoryWindow,
+		"Subtitle",
+		"24 EMPLACEMENTS"
+	)
+
+	subtitle.Position = UDim2.fromOffset(26, 47)
+	subtitle.Size = UDim2.new(1, -100, 0, 18)
+	subtitle.TextXAlignment = Enum.TextXAlignment.Left
+	subtitle.Font = Enum.Font.GothamMedium
+	subtitle.TextSize = 11
+	subtitle.TextColor3 = Color3.fromRGB(130, 134, 125)
+
+	local closeButton = Instance.new("TextButton")
+
+	closeButton.Name = "CloseButton"
+	closeButton.AnchorPoint = Vector2.new(1, 0)
+	closeButton.Position = UDim2.new(1, -18, 0, 17)
+	closeButton.Size = UDim2.fromOffset(34, 34)
+	closeButton.BackgroundColor3 = Color3.fromRGB(42, 44, 41)
+	closeButton.BorderSizePixel = 0
+	closeButton.Text = "×"
+	closeButton.TextColor3 = Color3.fromRGB(215, 215, 207)
+	closeButton.TextSize = 24
+	closeButton.Font = Enum.Font.GothamMedium
+	closeButton.Parent = inventoryWindow
+
+	createCorner(closeButton, 7)
+
+	local gridContainer = Instance.new("Frame")
+
+	gridContainer.Name = "GridContainer"
+	gridContainer.Position = UDim2.fromOffset(24, 84)
+	gridContainer.Size = UDim2.fromOffset(484, 366)
+	gridContainer.BackgroundColor3 = Color3.fromRGB(17, 19, 17)
+	gridContainer.BorderSizePixel = 0
+	gridContainer.Parent = inventoryWindow
+
+	createCorner(gridContainer, 8)
+	createStroke(
+		gridContainer,
+		Color3.fromRGB(58, 61, 55),
+		1,
+		0.25
+	)
+
+	createPadding(
+		gridContainer,
+		11,
+		11,
+		11,
+		11
+	)
+
+	inventoryGrid = Instance.new("Frame")
+
+	inventoryGrid.Name = "InventoryGrid"
+	inventoryGrid.Size = UDim2.fromScale(1, 1)
+	inventoryGrid.BackgroundTransparency = 1
+	inventoryGrid.Parent = gridContainer
+
+	local gridLayout = Instance.new("UIGridLayout")
+
+	gridLayout.CellSize = UDim2.fromOffset(
+		SLOT_SIZE,
+		SLOT_SIZE
+	)
+
+	gridLayout.CellPadding = UDim2.fromOffset(
+		SLOT_PADDING,
+		SLOT_PADDING
+	)
+
+	gridLayout.FillDirectionMaxCells = INVENTORY_COLUMNS
+	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	gridLayout.Parent = inventoryGrid
+
+	descriptionFrame = Instance.new("Frame")
+
+	descriptionFrame.Name = "DescriptionFrame"
+	descriptionFrame.Position = UDim2.fromOffset(526, 84)
+	descriptionFrame.Size = UDim2.fromOffset(170, 366)
+	descriptionFrame.BackgroundColor3 = Color3.fromRGB(28, 30, 27)
+	descriptionFrame.BorderSizePixel = 0
+	descriptionFrame.Parent = inventoryWindow
+
+	createCorner(descriptionFrame, 8)
+	createStroke(
+		descriptionFrame,
+		Color3.fromRGB(65, 68, 61),
+		1,
+		0.2
+	)
+
+	createPadding(
+		descriptionFrame,
+		15,
+		15,
+		15,
+		15
+	)
+
+	descriptionName = createTextLabel(
+		descriptionFrame,
+		"ItemName",
+		"Aucun objet sélectionné"
+	)
+
+	descriptionName.Size = UDim2.new(1, 0, 0, 48)
+	descriptionName.TextWrapped = true
+	descriptionName.TextXAlignment = Enum.TextXAlignment.Left
+	descriptionName.TextYAlignment = Enum.TextYAlignment.Top
+	descriptionName.Font = Enum.Font.GothamBold
+	descriptionName.TextSize = 17
+	descriptionName.TextColor3 = Color3.fromRGB(225, 221, 201)
+
+	descriptionCategory = createTextLabel(
+		descriptionFrame,
+		"Category",
+		""
+	)
+
+	descriptionCategory.Position = UDim2.fromOffset(0, 55)
+	descriptionCategory.Size = UDim2.new(1, 0, 0, 20)
+	descriptionCategory.TextXAlignment = Enum.TextXAlignment.Left
+	descriptionCategory.Font = Enum.Font.GothamBold
+	descriptionCategory.TextSize = 11
+	descriptionCategory.TextColor3 = Color3.fromRGB(174, 146, 65)
+
+	descriptionText = createTextLabel(
+		descriptionFrame,
+		"Description",
+		"Sélectionne un objet pour afficher sa description."
+	)
+
+	descriptionText.Position = UDim2.fromOffset(0, 88)
+	descriptionText.Size = UDim2.new(1, 0, 0, 160)
+	descriptionText.TextWrapped = true
+	descriptionText.TextXAlignment = Enum.TextXAlignment.Left
+	descriptionText.TextYAlignment = Enum.TextYAlignment.Top
+	descriptionText.Font = Enum.Font.Gotham
+	descriptionText.TextSize = 13
+	descriptionText.TextColor3 = Color3.fromRGB(181, 184, 174)
+
+	descriptionStack = createTextLabel(
+		descriptionFrame,
+		"StackInformation",
+		""
+	)
+
+	descriptionStack.AnchorPoint = Vector2.new(0, 1)
+	descriptionStack.Position = UDim2.fromScale(0, 1)
+	descriptionStack.Size = UDim2.new(1, 0, 0, 60)
+	descriptionStack.TextWrapped = true
+	descriptionStack.TextXAlignment = Enum.TextXAlignment.Left
+	descriptionStack.TextYAlignment = Enum.TextYAlignment.Bottom
+	descriptionStack.Font = Enum.Font.GothamMedium
+	descriptionStack.TextSize = 11
+	descriptionStack.TextColor3 = Color3.fromRGB(140, 144, 134)
+
+	hotbarFrame = Instance.new("Frame")
+
+	hotbarFrame.Name = "Hotbar"
+	hotbarFrame.AnchorPoint = Vector2.new(0.5, 1)
+	hotbarFrame.Position = UDim2.new(0.5, 0, 1, -24)
+	hotbarFrame.Size = UDim2.fromOffset(
+		(HOTBAR_SLOT_COUNT * SLOT_SIZE)
+			+ ((HOTBAR_SLOT_COUNT - 1) * SLOT_PADDING)
+			+ 20,
+		SLOT_SIZE + 20
+	)
+
+	hotbarFrame.BackgroundColor3 = Color3.fromRGB(19, 21, 19)
+	hotbarFrame.BackgroundTransparency = 0.12
+	hotbarFrame.BorderSizePixel = 0
+	hotbarFrame.Parent = screenGui
+
+	createCorner(hotbarFrame, 10)
+	createStroke(
+		hotbarFrame,
+		Color3.fromRGB(73, 76, 68),
+		1,
+		0.15
+	)
+
+	createPadding(
+		hotbarFrame,
+		10,
+		10,
+		10,
+		10
+	)
+
+	local hotbarLayout = Instance.new("UIListLayout")
+
+	hotbarLayout.FillDirection = Enum.FillDirection.Horizontal
+	hotbarLayout.HorizontalAlignment =
+		Enum.HorizontalAlignment.Center
+
+	hotbarLayout.VerticalAlignment =
+		Enum.VerticalAlignment.Center
+
+	hotbarLayout.Padding = UDim.new(0, SLOT_PADDING)
+	hotbarLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	hotbarLayout.Parent = hotbarFrame
+
+	for slotIndex = 1, INVENTORY_SLOT_COUNT do
+		local slot = createSlot(
+			inventoryGrid,
+			slotIndex,
+			false
+		)
+
+		slot.Button.LayoutOrder = slotIndex
+		inventorySlots[slotIndex] = slot
+	end
+
+	for slotIndex = 1, HOTBAR_SLOT_COUNT do
+		local slot = createSlot(
+			hotbarFrame,
+			slotIndex,
+			true
+		)
+
+		slot.Button.LayoutOrder = slotIndex
+		hotbarSlots[slotIndex] = slot
+	end
+
+	closeButton.Activated:Connect(function()
+		InventoryController:SetInventoryOpen(false)
+	end)
+
+	darkOverlay.Activated:Connect(function()
+		InventoryController:SetInventoryOpen(false)
+	end)
+
+	clearDescription()
+
+	return darkOverlay
+end
+
+local darkOverlayReference
+
+local function updateSlotVisual(slot, slotData)
+	if not slot then
 		return
 	end
 
-	slotData.QuantityLabel.Text =
-		"x" .. tostring(quantity)
+	if not slotData then
+		slot.Icon.Image = ""
+		slot.Icon.Visible = false
+		slot.FallbackIcon.Text = ""
+		slot.FallbackIcon.Visible = false
+		slot.Quantity.Text = ""
+		slot.ItemName.Text = ""
 
-	if quantity <= 0 then
-		slotData.Frame.BackgroundTransparency = 0.42
+		slot.Stroke.Color = Color3.fromRGB(78, 81, 74)
+		slot.Stroke.Thickness = 1
 
-		slotData.QuantityLabel.TextColor3 =
-			Color3.fromRGB(140, 140, 140)
+		return
+	end
 
-		slotData.NameLabel.TextColor3 =
-			Color3.fromRGB(140, 140, 140)
+	local itemData = getItemData(slotData.ItemId)
+	local iconAsset = ""
 
-		slotData.IconLabel.TextColor3 =
-			Color3.fromRGB(120, 120, 120)
+	if itemData and type(itemData.Icon) == "string" then
+		iconAsset = itemData.Icon
+	end
+
+	local hasImageIcon =
+		iconAsset ~= ""
+		and iconAsset ~= "rbxassetid://0"
+
+	if hasImageIcon then
+		slot.Icon.Image = iconAsset
+		slot.Icon.Visible = true
+		slot.FallbackIcon.Text = ""
+		slot.FallbackIcon.Visible = false
 	else
-		slotData.Frame.BackgroundTransparency = 0.12
+		slot.Icon.Image = ""
+		slot.Icon.Visible = false
+		slot.FallbackIcon.Text = getItemSymbol(slotData.ItemId)
+		slot.FallbackIcon.Visible = true
+	end
 
-		slotData.QuantityLabel.TextColor3 =
-			Color3.fromRGB(255, 255, 255)
+	slot.Quantity.Text = "x" .. tostring(
+		slotData.Quantity or 0
+	)
 
-		slotData.NameLabel.TextColor3 =
-			Color3.fromRGB(240, 240, 240)
+	if itemData then
+		slot.ItemName.Text =
+			itemData.DisplayName
+			or slotData.ItemId
+	else
+		slot.ItemName.Text = slotData.ItemId
+	end
 
-		slotData.IconLabel.TextColor3 =
-			Color3.fromRGB(220, 220, 220)
+	if selectedMoveSlot == slot.SlotIndex
+		and not slot.IsHotbar
+	then
+		slot.Stroke.Color =
+			Color3.fromRGB(205, 174, 74)
+
+		slot.Stroke.Thickness = 2
+	else
+		slot.Stroke.Color =
+			Color3.fromRGB(78, 81, 74)
+
+		slot.Stroke.Thickness = 1
 	end
 end
 
-function InventoryController:UpdateAll()
-	for _, consumable in ipairs(CONSUMABLES) do
-		updateSlot(consumable)
+function InventoryController:UpdateInterface()
+	if not currentInventory then
+		return
 	end
+
+	local selectedSlot =
+		currentInventory.SelectedSlot
+		or 1
+
+	for slotIndex = 1, INVENTORY_SLOT_COUNT do
+		local slotData = getSlotData(slotIndex)
+
+		updateSlotVisual(
+			inventorySlots[slotIndex],
+			slotData
+		)
+	end
+
+	for slotIndex = 1, HOTBAR_SLOT_COUNT do
+		local slotData = getSlotData(slotIndex)
+		local hotbarSlot = hotbarSlots[slotIndex]
+
+		updateSlotVisual(hotbarSlot, slotData)
+
+		local isSelected = slotIndex == selectedSlot
+
+		hotbarSlot.SelectedIndicator.Visible =
+			isSelected
+
+		if isSelected then
+			hotbarSlot.Stroke.Color =
+				Color3.fromRGB(205, 174, 74)
+
+			hotbarSlot.Stroke.Thickness = 2
+		else
+			hotbarSlot.Stroke.Color =
+				Color3.fromRGB(78, 81, 74)
+
+			hotbarSlot.Stroke.Thickness = 1
+		end
+	end
+
+	if selectedMoveSlot then
+		showDescription(selectedMoveSlot)
+	end
+end
+
+function InventoryController:SetInventoryOpen(isOpen)
+	inventoryOpen = isOpen == true
+
+	print(
+		"[InventoryController] SetInventoryOpen :",
+		inventoryOpen
+	)
+
+	if not inventoryWindow then
+		warn(
+			"[InventoryController] inventoryWindow est introuvable"
+		)
+
+		return
+	end
+
+	if not darkOverlayReference then
+		warn(
+			"[InventoryController] darkOverlayReference est introuvable"
+		)
+
+		return
+	end
+
+	inventoryWindow.Visible = inventoryOpen
+	darkOverlayReference.Visible = inventoryOpen
+
+	if inventoryOpen then
+		UserInputService.MouseIconEnabled = true
+		self:RequestInventory()
+
+		print(
+			"[InventoryController] Fenêtre visible :",
+			inventoryWindow.Visible
+		)
+	else
+		selectedMoveSlot = nil
+		clearDescription()
+		self:UpdateInterface()
+
+		print("[InventoryController] Inventaire fermé")
+	end
+end
+
+function InventoryController:ToggleInventory()
+	self:SetInventoryOpen(not inventoryOpen)
+end
+
+function InventoryController:SelectHotbarSlot(slotIndex)
+	if type(slotIndex) ~= "number" then
+		return
+	end
+
+	if slotIndex < 1 or slotIndex > HOTBAR_SLOT_COUNT then
+		return
+	end
+
+	print(
+		"[InventoryController] Slot hotbar sélectionné :",
+		slotIndex
+	)
+
+	if currentInventory then
+		currentInventory.SelectedSlot = slotIndex
+		self:UpdateInterface()
+	end
+
+	SelectInventorySlot:FireServer(slotIndex)
+end
+
+function InventoryController:HandleInventorySlotClick(slotIndex)
+	
+    print(
+	"[InventoryController] Déplacement demandé :",
+	"slot cliqué =",
+	slotIndex,
+	"slot source =",
+	selectedMoveSlot
+)
+    
+    local slotData = getSlotData(slotIndex)
+
+
+	if not selectedMoveSlot then
+		if not slotData then
+			clearDescription()
+			return
+		end
+
+		selectedMoveSlot = slotIndex
+		showDescription(slotIndex)
+		self:UpdateInterface()
+
+		return
+	end
+
+	if selectedMoveSlot == slotIndex then
+		selectedMoveSlot = nil
+		showDescription(slotIndex)
+		self:UpdateInterface()
+
+		return
+	end
+
+	MoveInventoryItem:FireServer(
+		selectedMoveSlot,
+		slotIndex
+	)
+
+	selectedMoveSlot = nil
+	clearDescription()
+end
+
+function InventoryController:ConnectSlotButtons()
+	for slotIndex, slot in pairs(inventorySlots) do
+		slot.Button.MouseButton1Click:Connect(function()
+			print(
+				"[InventoryController] Clic sur le slot :",
+				slotIndex
+			)
+
+			self:HandleInventorySlotClick(slotIndex)
+		end)
+
+		slot.Button.MouseButton2Click:Connect(function()
+			print(
+				"[InventoryController] Clic droit sur le slot :",
+				slotIndex
+			)
+
+			self:HandleSplitSlotClick(slotIndex)
+		end)
+	end
+
+	for slotIndex, slot in pairs(hotbarSlots) do
+		slot.Button.MouseButton1Click:Connect(function()
+			print(
+				"[InventoryController] Clic hotbar :",
+				slotIndex
+			)
+
+			self:SelectHotbarSlot(slotIndex)
+
+			if inventoryOpen then
+				showDescription(slotIndex)
+			end
+		end)
+	end
+end
+
+function InventoryController:RequestInventory()
+	local success, inventoryData = pcall(function()
+		return GetInventory:InvokeServer()
+	end)
+
+	if not success then
+		warn(
+			"[InventoryController] Impossible de récupérer l'inventaire :",
+			inventoryData
+		)
+
+		return false
+	end
+
+	if type(inventoryData) ~= "table" then
+		return false
+	end
+
+	currentInventory = inventoryData
+	self:UpdateInterface()
+
+	return true
+end
+
+function InventoryController:WaitForInventory()
+	task.spawn(function()
+		for _ = 1, 30 do
+			if self:RequestInventory() then
+				print(
+					"[InventoryController] Inventaire reçu"
+				)
+
+				return
+			end
+
+			task.wait(0.25)
+		end
+
+		warn(
+			"[InventoryController] L'inventaire n'a pas pu être chargé."
+		)
+	end)
+end
+
+function InventoryController:HandleHotbarAction(
+	_actionName,
+	inputState,
+	inputObject
+)
+	if inputState ~= Enum.UserInputState.Begin then
+		return Enum.ContextActionResult.Pass
+	end
+
+	local slotIndex = keyCodes[inputObject.KeyCode]
+
+	if not slotIndex then
+		return Enum.ContextActionResult.Pass
+	end
+
+	self:SelectHotbarSlot(slotIndex)
+
+	return Enum.ContextActionResult.Sink
+end
+
+function InventoryController:BindInputs()
+	ContextActionService:UnbindAction(ACTION_NAME)
+	ContextActionService:UnbindAction("VOIDFALL_ToggleInventory")
+
+	ContextActionService:BindActionAtPriority(
+		ACTION_NAME,
+		function(_actionName, inputState, inputObject)
+			if inputState ~= Enum.UserInputState.Begin then
+				return Enum.ContextActionResult.Pass
+			end
+
+			local slotIndex = keyCodes[inputObject.KeyCode]
+
+			if not slotIndex then
+				return Enum.ContextActionResult.Pass
+			end
+
+			print(
+				"[InventoryController] Sélection hotbar :",
+				slotIndex
+			)
+
+			self:SelectHotbarSlot(slotIndex)
+
+			return Enum.ContextActionResult.Sink
+		end,
+		false,
+		ACTION_PRIORITY,
+		Enum.KeyCode.One,
+		Enum.KeyCode.Two,
+		Enum.KeyCode.Three,
+		Enum.KeyCode.Four,
+		Enum.KeyCode.Five,
+		Enum.KeyCode.Six
+	)
+
+	UserInputService.InputBegan:Connect(function(input, _gameProcessedEvent)
+		if input.UserInputType ~= Enum.UserInputType.Keyboard then
+			return
+		end
+
+		print(
+			"[InventoryController] Clavier :",
+			input.KeyCode.Name
+		)
+
+		if input.KeyCode ~= Enum.KeyCode.I then
+			return
+		end
+
+		if UserInputService:GetFocusedTextBox() then
+			print(
+				"[InventoryController] I bloqué par une zone de texte"
+			)
+
+			return
+		end
+
+		print("[InventoryController] Basculement de l'inventaire")
+
+		self:ToggleInventory()
+	end)
+
+	print("[InventoryController] Contrôles liés")
 end
 
 function InventoryController:Init()
-	if initialized then
-		return
-	end
+	table.clear(inventorySlots)
+	table.clear(hotbarSlots)
 
-	createHUD()
+	darkOverlayReference = createInterface()
 
-	initialized = true
+	self:ConnectSlotButtons()
 
 	print("[InventoryController] Initialisé")
 end
 
 function InventoryController:Start()
-	if started then
-		return
-	end
+	InventoryUpdated.OnClientEvent:Connect(
+		function(inventoryData)
+			if type(inventoryData) ~= "table" then
+				return
+			end
 
-	if not initialized then
-		error(
-			"[InventoryController] Init doit être exécuté avant Start."
-		)
-	end
+			currentInventory = inventoryData
+			self:UpdateInterface()
+		end
+	)
 
-	for _, consumable in ipairs(CONSUMABLES) do
-		player:GetAttributeChangedSignal(
-			consumable.AttributeName
-		):Connect(function()
-			updateSlot(consumable)
-		end)
-	end
-
-	self:UpdateAll()
-
-	started = true
+	self:BindInputs()
+	self:WaitForInventory()
 
 	print("[InventoryController] Démarré")
 end
