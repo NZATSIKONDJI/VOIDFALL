@@ -27,6 +27,37 @@ local selectSlotRemote
 
 local lastRequestTimes = {}
 
+local function normalizeItemId(itemId)
+	if type(itemId) ~= "string" then
+		return nil
+	end
+
+	local normalized = string.gsub(itemId, "^%s*(.-)%s*$", "%1")
+	return string.lower(normalized)
+end
+
+local function getMaxStack(itemId)
+	local configuredMaxStack = tonumber(
+		ItemsConfig.GetMaxStack(itemId)
+	)
+
+	if configuredMaxStack and configuredMaxStack > 0 then
+		return configuredMaxStack
+	end
+
+	local normalizedItemId = normalizeItemId(itemId)
+
+	for configuredId, itemData in pairs(ItemsConfig) do
+		if type(itemData) == "table"
+			and normalizeItemId(configuredId) == normalizedItemId
+		then
+			return tonumber(itemData.MaxStack) or 1
+		end
+	end
+
+	return 1
+end
+
 local function isPositiveInteger(value)
 	return type(value) == "number"
 		and value > 0
@@ -474,24 +505,40 @@ function InventoryService:MoveItem(
 		return true
 	end
 
-	if fromSlot.ItemId == toSlot.ItemId then
-		local maxStack = ItemsConfig.GetMaxStack(
-			fromSlot.ItemId
-		)
+	local sameItem = normalizeItemId(fromSlot.ItemId) ~= nil
+		and normalizeItemId(fromSlot.ItemId) == normalizeItemId(toSlot.ItemId)
 
-		local freeSpace = maxStack - toSlot.Quantity
+	print(
+		"[InventoryService] MoveItem :",
+		fromSlotIndex,
+		"->",
+		toSlotIndex,
+		"source =",
+		tostring(fromSlot.ItemId),
+		"cible =",
+		tostring(toSlot.ItemId),
+		"même objet =",
+		sameItem
+	)
 
-		if freeSpace <= 0 then
+	-- Le serveur choisit seul : même objet = fusion, sinon permutation.
+	if sameItem then
+		local maxStack = getMaxStack(fromSlot.ItemId)
+		local fromQuantity = tonumber(fromSlot.Quantity) or 0
+		local toQuantity = tonumber(toSlot.Quantity) or 0
+		local freeSpace = maxStack - toQuantity
+
+		if freeSpace <= 0 or fromQuantity <= 0 then
 			return false
 		end
 
 		local amountToMove = math.min(
 			freeSpace,
-			fromSlot.Quantity
+			fromQuantity
 		)
 
-		toSlot.Quantity += amountToMove
-		fromSlot.Quantity -= amountToMove
+		toSlot.Quantity = toQuantity + amountToMove
+		fromSlot.Quantity = fromQuantity - amountToMove
 
 		if fromSlot.Quantity <= 0 then
 			inventory.Slots[fromSlotIndex] = nil
@@ -635,6 +682,7 @@ function InventoryService:GetClientInventory(player)
 				Quantity = slotData.Quantity,
 			}
 		else
+			-- Évite les tableaux numériques avec des trous lors de la réplication.
 			clientInventory.Slots[slotIndex] = false
 		end
 	end
@@ -766,10 +814,6 @@ function InventoryService:Start()
 
 	moveItemRemote.OnServerEvent:Connect(
 		function(player, fromSlotIndex, toSlotIndex)
-			if not canProcessRequest(player) then
-				return
-			end
-
 			if type(fromSlotIndex) ~= "number"
 				or type(toSlotIndex) ~= "number"
 			then

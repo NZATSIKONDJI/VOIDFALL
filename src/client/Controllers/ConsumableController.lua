@@ -432,7 +432,7 @@ function ConsumableController:UseSelectedConsumable()
 	-- possession de l'objet, quantité et effets appliqués.
 	useConsumableRemote:FireServer(
 		itemId,
-		1
+		selectedSlot
 	)
 end
 

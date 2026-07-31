@@ -233,7 +233,7 @@ function ConsumableService:ApplyEffects(player, effects)
 	return effectApplied
 end
 
-function ConsumableService:UseConsumable(player, itemId)
+function ConsumableService:UseConsumable(player, itemId, slotIndex)
 	if typeof(player) ~= "Instance" or not player:IsA("Player") then
 		return false, "Joueur invalide."
 	end
@@ -244,6 +244,12 @@ function ConsumableService:UseConsumable(player, itemId)
 
 	if #itemId == 0 or #itemId > 64 then
 		return false, "Identifiant d'objet invalide."
+	end
+
+	if type(slotIndex) ~= "number"
+		or slotIndex ~= math.floor(slotIndex)
+	then
+		return false, "Emplacement invalide."
 	end
 
 	if isOnCooldown(player) then
@@ -274,13 +280,15 @@ function ConsumableService:UseConsumable(player, itemId)
 		return false, "Configuration du consommable invalide."
 	end
 
-	local hasItem = InventoryService:HasItem(
+	local selectedSlot = InventoryService:GetSlot(
 		player,
-		itemId,
-		1
+		slotIndex
 	)
 
-	if not hasItem then
+	if not selectedSlot
+		or selectedSlot.ItemId ~= itemId
+		or (tonumber(selectedSlot.Quantity) or 0) < 1
+	then
 		return false, "Tu ne possèdes pas cet objet."
 	end
 
@@ -288,9 +296,9 @@ function ConsumableService:UseConsumable(player, itemId)
 		return false, "Tes statistiques sont déjà au maximum."
 	end
 
-	local itemRemoved = InventoryService:RemoveItem(
+	local itemRemoved = InventoryService:RemoveFromSlot(
 		player,
-		itemId,
+		slotIndex,
 		1
 	)
 
@@ -318,10 +326,11 @@ function ConsumableService:UseConsumable(player, itemId)
 	return true, displayName .. " utilisé."
 end
 
-function ConsumableService:HandleUseRequest(player, itemId)
+function ConsumableService:HandleUseRequest(player, itemId, slotIndex)
 	local success, message = self:UseConsumable(
 		player,
-		itemId
+		itemId,
+		slotIndex
 	)
 
 	sendResult(
@@ -372,8 +381,8 @@ function ConsumableService:Start()
 	end
 
 	useConsumableRemote.OnServerEvent:Connect(
-		function(player, itemId)
-			self:HandleUseRequest(player, itemId)
+		function(player, itemId, slotIndex)
+			self:HandleUseRequest(player, itemId, slotIndex)
 		end
 	)
 
@@ -400,10 +409,11 @@ function ConsumableService:Start()
 	end
 
 	useConsumableRemote.OnServerEvent:Connect(
-		function(player, itemId)
+		function(player, itemId, slotIndex)
 			self:HandleUseRequest(
 				player,
-				itemId
+				itemId,
+				slotIndex
 			)
 		end
 	)

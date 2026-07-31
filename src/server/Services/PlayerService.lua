@@ -42,6 +42,11 @@ function PlayerService:CreatePlayerData(player)
 			ItemId = "CookedMeat",
 			Quantity = 3,
 		},
+
+		[4] = {
+			ItemId = "Berries",
+			Quantity = 15,
+		},
 	},
 },
 		

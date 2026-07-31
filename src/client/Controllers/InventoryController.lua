@@ -848,7 +848,11 @@ local function finishDrag(_mousePosition)
 				targetSlot
 			)
 
-			MoveInventoryItem:FireServer(sourceSlot, targetSlot)
+			MoveInventoryItem:FireServer(
+				sourceSlot,
+				targetSlot
+			)
+
 			clearDescription()
 		elseif targetSlot == sourceSlot then
 			showDescription(sourceSlot)

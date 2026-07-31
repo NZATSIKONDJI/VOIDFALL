@@ -43,9 +43,7 @@ local ItemsConfig = {
 		Category = "Consumable",
 
 		MaxStack = 10,
-
-		Icon = "rbxassetid://94613311023376",
-
+		Icon = "rbxassetid://117699126806745",
 		Consumable = {
 			Hunger = 40,
 			Thirst = 0,
