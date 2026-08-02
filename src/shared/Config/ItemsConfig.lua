@@ -84,6 +84,58 @@ local ItemsConfig = {
 
 		Icon = "rbxassetid://1205589861925090",
 	},
+
+	CopperOre = {
+		Id = "CopperOre", DisplayName = "Minerai de cuivre",
+		Description = "Un minerai rare utilisé pour la fabrication.",
+		Category = "Resource", MaxStack = 50, Icon = "",
+	},
+	Herb = {
+		Id = "Herb", DisplayName = "Herbe médicinale",
+		Description = "Une plante utile pour les préparations.",
+		Category = "Resource", MaxStack = 50, Icon = "",
+	},
+	Axe = {
+		Id = "Axe", DisplayName = "Hache", Description = "Récolte le bois.",
+		Category = "Tool", MaxStack = 1, Icon = "",
+	},
+	Pickaxe = {
+		Id = "Pickaxe", DisplayName = "Pioche", Description = "Brise rochers et minerais.",
+		Category = "Tool", MaxStack = 1, Icon = "",
+	},
+	Knife = {
+		Id = "Knife", DisplayName = "Couteau", Description = "Coupe les plantes.",
+		Category = "Tool", MaxStack = 1, Icon = "",
+	},
+	Hammer = {
+		Id = "Hammer", DisplayName = "Marteau", Description = "Outil de construction.",
+		Category = "Tool", MaxStack = 1, Icon = "",
+	},
+	StoneAxe = {
+		Id = "StoneAxe", DisplayName = "Hache en pierre",
+		Description = "Une hache robuste pour récolter le bois.",
+		Category = "Tool", MaxStack = 1, Icon = "",
+	},
+	StonePickaxe = {
+		Id = "StonePickaxe", DisplayName = "Pioche en pierre",
+		Description = "Une pioche robuste pour les minerais.",
+		Category = "Tool", MaxStack = 1, Icon = "",
+	},
+	CopperHammer = {
+		Id = "CopperHammer", DisplayName = "Marteau en cuivre",
+		Description = "Un marteau avancé de construction.",
+		Category = "Tool", MaxStack = 1, Icon = "",
+	},
+	Rope = {
+		Id = "Rope", DisplayName = "Corde",
+		Description = "Un composant souple en fibres tressées.",
+		Category = "Component", MaxStack = 20, Icon = "",
+	},
+	Bandage = {
+		Id = "Bandage", DisplayName = "Bandage",
+		Description = "Un bandage fabriqué avec des plantes.",
+		Category = "Consumable", MaxStack = 10, Icon = "",
+	},
 }
 
 function ItemsConfig.GetItem(itemId)

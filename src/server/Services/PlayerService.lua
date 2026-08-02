@@ -39,14 +39,19 @@ function PlayerService:CreatePlayerData(player)
 		},
 
 		[3] = {
-			ItemId = "CookedMeat",
-			Quantity = 3,
+			ItemId = "Stone",
+			Quantity = 5,
 		},
 
 		[4] = {
-			ItemId = "Berries",
+			ItemId = "Wood",
 			Quantity = 15,
 		},
+
+		[7] = { ItemId = "Axe", Quantity = 1 },
+		[8] = { ItemId = "Pickaxe", Quantity = 1 },
+		[9] = { ItemId = "Knife", Quantity = 1 },
+		[10] = { ItemId = "Hammer", Quantity = 1 },
 	},
 },
 		

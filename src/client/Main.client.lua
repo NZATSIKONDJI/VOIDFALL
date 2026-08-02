@@ -14,11 +14,21 @@ local InventoryController = require(
 	script.Parent.Controllers.InventoryController
 )
 
+local ResourceController = require(
+	script.Parent.Controllers.ResourceController
+)
+
+local CraftController = require(
+	script.Parent.Controllers.CraftController
+)
+
 local controllers = {
 	SprintController,
 	HUDController,
 	ConsumableController,
 	InventoryController,
+	ResourceController,
+	CraftController,
 }
 
 for _, controller in ipairs(controllers) do

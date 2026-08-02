@@ -317,6 +317,31 @@ function InventoryService:HasItem(player, itemId, amount)
 	return self:GetItemAmount(player, itemId) >= amount
 end
 
+function InventoryService:CanAddItem(player, itemId, amount)
+	amount = amount or 1
+	if not ItemsConfig.IsValidItem(itemId) or not isPositiveInteger(amount) then
+		return false
+	end
+	local inventory = self:EnsureInventory(player)
+	if not inventory then
+		return false
+	end
+	local maxStack = ItemsConfig.GetMaxStack(itemId)
+	local capacity = 0
+	for slotIndex = 1, inventory.MaxSlots do
+		local slotData = inventory.Slots[slotIndex]
+		if not slotData then
+			capacity += maxStack
+		elseif slotData.ItemId == itemId then
+			capacity += math.max(0, maxStack - (tonumber(slotData.Quantity) or 0))
+		end
+		if capacity >= amount then
+			return true
+		end
+	end
+	return false
+end
+
 function InventoryService:AddItem(player, itemId, amount)
 	amount = amount or 1
 
