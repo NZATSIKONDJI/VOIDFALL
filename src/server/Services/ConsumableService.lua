@@ -246,9 +246,11 @@ function ConsumableService:UseConsumable(player, itemId, slotIndex)
 		return false, "Identifiant d'objet invalide."
 	end
 
-	if type(slotIndex) ~= "number"
-		or slotIndex ~= math.floor(slotIndex)
-	then
+	local slotProvided = type(slotIndex) == "number"
+		and slotIndex == math.floor(slotIndex)
+		and slotIndex >= 1
+
+	if slotIndex ~= nil and not slotProvided then
 		return false, "Emplacement invalide."
 	end
 
@@ -280,44 +282,41 @@ function ConsumableService:UseConsumable(player, itemId, slotIndex)
 		return false, "Configuration du consommable invalide."
 	end
 
-	local selectedSlot = InventoryService:GetSlot(
-		player,
-		slotIndex
-	)
+	if slotProvided then
+		local selectedSlot = InventoryService:GetSlot(player, slotIndex)
 
-	if not selectedSlot
-		or selectedSlot.ItemId ~= itemId
-		or (tonumber(selectedSlot.Quantity) or 0) < 1
-	then
-		return false, "Tu ne possèdes pas cet objet."
+		if not selectedSlot
+			or selectedSlot.ItemId ~= itemId
+			or (tonumber(selectedSlot.Quantity) or 0) < 1
+		then
+			return false, "Tu ne possèdes pas cet objet."
+		end
+	else
+		if not InventoryService:HasItem(player, itemId, 1) then
+			return false, "Tu ne possèdes pas cet objet."
+		end
 	end
 
 	if not canReceiveEffects(player, effects) then
 		return false, "Tes statistiques sont déjà au maximum."
 	end
 
-	local itemRemoved = InventoryService:RemoveFromSlot(
-		player,
-		slotIndex,
-		1
-	)
+	local removed
 
-	if not itemRemoved then
+	if slotProvided then
+		removed = InventoryService:RemoveFromSlot(player, slotIndex, 1)
+	else
+		removed = InventoryService:RemoveItem(player, itemId, 1)
+	end
+
+	if not removed then
 		return false, "Impossible de retirer l'objet de l'inventaire."
 	end
 
-	local effectApplied = self:ApplyEffects(
-		player,
-		effects
-	)
+	local effectApplied = self:ApplyEffects(player, effects)
 
 	if not effectApplied then
-		InventoryService:AddItem(
-			player,
-			itemId,
-			1
-		)
-
+		InventoryService:AddItem(player, itemId, 1)
 		return false, "Aucun effet n'a pu être appliqué."
 	end
 
@@ -383,38 +382,6 @@ function ConsumableService:Start()
 	useConsumableRemote.OnServerEvent:Connect(
 		function(player, itemId, slotIndex)
 			self:HandleUseRequest(player, itemId, slotIndex)
-		end
-	)
-
-	Players.PlayerRemoving:Connect(
-		function(player)
-			playerCooldowns[player] = nil
-		end
-	)
-
-	print("[ConsumableService] Démarré")
-end
-
-function ConsumableService:Start()
-	if not useConsumableRemote then
-		error(
-			"[ConsumableService] UseConsumableRequest n'a pas été initialisé."
-		)
-	end
-
-	if not consumableResultRemote then
-		error(
-			"[ConsumableService] ConsumableResult n'a pas été initialisé."
-		)
-	end
-
-	useConsumableRemote.OnServerEvent:Connect(
-		function(player, itemId, slotIndex)
-			self:HandleUseRequest(
-				player,
-				itemId,
-				slotIndex
-			)
 		end
 	)
 

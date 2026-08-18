@@ -1230,9 +1230,7 @@ function InventoryController:BindInputs()
 			input.KeyCode.Name
 		)
 
-		local isInventoryKey =
-			input.KeyCode == Enum.KeyCode.Backquote
-			or input.KeyCode == Enum.KeyCode.I
+		local isInventoryKey = input.KeyCode == Enum.KeyCode.F
 
 		if not isInventoryKey then
 			return

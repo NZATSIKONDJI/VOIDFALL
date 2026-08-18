@@ -97,19 +97,22 @@ local ItemsConfig = {
 	},
 	Axe = {
 		Id = "Axe", DisplayName = "Hache", Description = "Récolte le bois.",
-		Category = "Tool", MaxStack = 1, Icon = "",
+		Category = "Tool", MaxStack = 1, Icon = "rbxassetid://135958736643502",
+		ModelAssetId = 92392999113504,
 	},
 	Pickaxe = {
 		Id = "Pickaxe", DisplayName = "Pioche", Description = "Brise rochers et minerais.",
-		Category = "Tool", MaxStack = 1, Icon = "",
+		Category = "Tool", MaxStack = 1, Icon = "rbxassetid://85535726860228",
 	},
 	Knife = {
 		Id = "Knife", DisplayName = "Couteau", Description = "Coupe les plantes.",
-		Category = "Tool", MaxStack = 1, Icon = "",
+		Category = "Tool", MaxStack = 1, Icon = "rbxassetid://108583238115948",
+		ModelAssetId = 103593139219041,
 	},
 	Hammer = {
 		Id = "Hammer", DisplayName = "Marteau", Description = "Outil de construction.",
-		Category = "Tool", MaxStack = 1, Icon = "",
+		Category = "Tool", MaxStack = 1, Icon = "rbxassetid://109850025571476",
+		ModelAssetId = 97763672351788,
 	},
 	StoneAxe = {
 		Id = "StoneAxe", DisplayName = "Hache en pierre",
