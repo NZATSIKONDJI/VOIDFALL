@@ -6,12 +6,16 @@ local RunService = game:GetService("RunService")
 local RecipesConfig = require(
 	ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("RecipesConfig")
 )
+local ItemsConfig = require(
+	ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("ItemsConfig")
+)
 local Network = ReplicatedStorage:WaitForChild("Network")
 local craftRequest = Network:WaitForChild("CraftRequest")
 local cancelRequest = Network:WaitForChild("CancelCraftRequest")
 local craftUpdated = Network:WaitForChild("CraftUpdated")
 local getCraftState = Network:WaitForChild("GetCraftState")
 local getInventory = Network:WaitForChild("GetInventory")
+local inventoryUpdated = Network:WaitForChild("InventoryUpdated")
 
 local CraftController = {}
 
@@ -35,7 +39,13 @@ local categoryNames = {
 	Tools = "OUTILS",
 	Components = "COMPOSANTS",
 	Consumables = "CONSOMMABLES",
+	Equipment = "ÉQUIPEMENT",
 }
+
+local function getItemDisplayName(itemId)
+	local itemData = ItemsConfig.GetItem(itemId)
+	return itemData and itemData.DisplayName or itemId
+end
 
 local function corner(parent, radius)
 	local item = Instance.new("UICorner")
@@ -64,19 +74,46 @@ local function clearChildrenOfClass(parent, className)
 	end
 end
 
-local function refreshInventoryAmounts()
-	table.clear(inventoryAmounts)
-	local success, inventory = pcall(function()
-		return getInventory:InvokeServer()
-	end)
-	if not success or type(inventory) ~= "table" or type(inventory.Slots) ~= "table" then
-		return
+local function applyInventoryAmounts(inventory)
+	if type(inventory) ~= "table"
+		or type(inventory.Slots) ~= "table"
+	then
+		return false
 	end
+
+	local updatedAmounts = {}
 	for _, slot in pairs(inventory.Slots) do
 		if type(slot) == "table" and type(slot.ItemId) == "string" then
-			inventoryAmounts[slot.ItemId] = (inventoryAmounts[slot.ItemId] or 0) + (tonumber(slot.Quantity) or 0)
+			updatedAmounts[slot.ItemId] = (updatedAmounts[slot.ItemId] or 0)
+				+ (tonumber(slot.Quantity) or 0)
 		end
 	end
+	if inventory.HasBackpack then
+		updatedAmounts.Backpack = 1
+	end
+
+	inventoryAmounts = updatedAmounts
+	return true
+end
+
+local function refreshInventoryAmounts()
+	local success, inventoryOrError = pcall(function()
+		return getInventory:InvokeServer()
+	end)
+	if not success then
+		warn(
+			"[CraftController] GetInventory a échoué :",
+			inventoryOrError
+		)
+		return false, "Impossible de lire l'inventaire."
+	end
+
+	if not applyInventoryAmounts(inventoryOrError) then
+		warn("[CraftController] Réponse GetInventory invalide.")
+		return false, "Réponse d'inventaire invalide."
+	end
+
+	return true
 end
 
 local function showStatus(message, isError)
@@ -100,17 +137,54 @@ local function renderPreview()
 	previewDescription.Text = recipe.Description
 	local lines = { "INGRÉDIENTS" }
 	local canCraft = unlocked
+	local missingIngredients = {}
+	local alreadyOwned = recipe.Result.ItemId == "Backpack"
+		and (inventoryAmounts.Backpack or 0) > 0
 	for itemId, amount in pairs(recipe.Ingredients) do
 		local owned = inventoryAmounts[itemId] or 0
-		table.insert(lines, string.format("%s : %d/%d", itemId, owned, amount))
+		table.insert(lines, string.format("%s : %d/%d", getItemDisplayName(itemId), owned, amount))
 		if owned < amount then
 			canCraft = false
+			table.insert(
+				missingIngredients,
+				string.format(
+					"%s x%d",
+					getItemDisplayName(itemId),
+					amount - owned
+				)
+			)
 		end
 	end
+	if alreadyOwned then
+		canCraft = false
+	end
 	ingredientLabel.Text = table.concat(lines, "\n")
-	resultLabel.Text = string.format("RÉSULTAT\n%s x%d\nDurée : %.1f s", recipe.Result.ItemId, recipe.Result.Quantity, recipe.Duration)
-	craftButton.Text = unlocked and "FABRIQUER" or "RECETTE VERROUILLÉE"
-	craftButton.Active = canCraft
+	resultLabel.Text = string.format(
+		"RÉSULTAT\n%s x%d\nDurée : %.1f s%s",
+		getItemDisplayName(recipe.Result.ItemId),
+		recipe.Result.Quantity,
+		recipe.Duration,
+		recipe.Result.ItemId == "Backpack"
+			and "\nÀ équiper : +15 emplacements"
+			or ""
+	)
+	if alreadyOwned then
+		craftButton.Text = "DÉJÀ POSSÉDÉ"
+	elseif not unlocked then
+		craftButton.Text = "RECETTE VERROUILLÉE"
+	elseif not canCraft then
+		craftButton.Text = "RESSOURCES MANQUANTES — CLIQUER POUR LE DÉTAIL"
+	else
+		craftButton.Text = "FABRIQUER"
+	end
+
+	-- Même grisé, le bouton reste cliquable afin que chaque tentative affiche
+	-- une raison précise au lieu d'être ignorée silencieusement.
+	craftButton.Active = true
+	craftButton:SetAttribute(
+		"MissingIngredients",
+		table.concat(missingIngredients, ", ")
+	)
 	craftButton.BackgroundColor3 = canCraft and Color3.fromRGB(92, 126, 65) or Color3.fromRGB(65, 68, 62)
 end
 
@@ -163,13 +237,23 @@ local function renderQueue()
 end
 
 local function refreshState()
-	local success, state = pcall(function()
+	local success, stateOrError = pcall(function()
 		return getCraftState:InvokeServer()
 	end)
-	if success and type(state) == "table" then
-		craftState = state
+	if success and type(stateOrError) == "table" then
+		craftState = stateOrError
+	else
+		warn(
+			"[CraftController] GetCraftState a échoué :",
+			stateOrError
+		)
+		showStatus("Impossible de charger les recettes du serveur.", true)
 	end
-	refreshInventoryAmounts()
+
+	local inventoryLoaded, inventoryError = refreshInventoryAmounts()
+	if not inventoryLoaded then
+		showStatus(inventoryError, true)
+	end
 	renderRecipes()
 	renderPreview()
 	renderQueue()
@@ -214,9 +298,9 @@ function CraftController:Init()
 	categoryLayout.FillDirection = Enum.FillDirection.Horizontal
 	categoryLayout.Padding = UDim.new(0, 7)
 	categoryLayout.Parent = categories
-	for _, category in ipairs({ "All", "Tools", "Components", "Consumables" }) do
+	for _, category in ipairs({ "All", "Tools", "Components", "Consumables", "Equipment" }) do
 		local button = Instance.new("TextButton")
-		button.Size = UDim2.fromOffset(150, 32)
+		button.Size = UDim2.fromOffset(137, 32)
 		button.BackgroundColor3 = Color3.fromRGB(50, 56, 47)
 		button.Text = categoryNames[category]
 		button.TextColor3 = Color3.fromRGB(220, 221, 210)
@@ -263,13 +347,36 @@ function CraftController:Init()
 	craftButton.Size = UDim2.fromOffset(425, 42)
 	craftButton.Text = "FABRIQUER"
 	craftButton.TextColor3 = Color3.fromRGB(239, 239, 226)
+	craftButton.TextWrapped = true
+	craftButton.TextSize = 12
 	craftButton.Font = Enum.Font.GothamBold
 	craftButton.Parent = window
 	corner(craftButton, 7)
 	craftButton.Activated:Connect(function()
-		if selectedRecipeId and craftButton.Active then
-			craftRequest:FireServer(selectedRecipeId, 1)
+		if not selectedRecipeId then
+			showStatus("Sélectionne d'abord une recette.", true)
+			return
 		end
+
+		local missingIngredients = craftButton:GetAttribute(
+			"MissingIngredients"
+		)
+		if type(missingIngredients) == "string"
+			and missingIngredients ~= ""
+		then
+			showStatus(
+				"Ressources manquantes : " .. missingIngredients,
+				true
+			)
+		else
+			showStatus("Demande de fabrication envoyée...", false)
+		end
+
+		print(
+			"[CraftController] Demande de fabrication :",
+			selectedRecipeId
+		)
+		craftRequest:FireServer(selectedRecipeId, 1)
 	end)
 
 	local queueTitle = makeLabel(window, "FILE DE FABRICATION", 13)
@@ -300,11 +407,26 @@ function CraftController:Init()
 end
 
 function CraftController:Start()
+	inventoryUpdated.OnClientEvent:Connect(function(inventory)
+		if window.Visible then
+			if not applyInventoryAmounts(inventory) then
+				local loaded, loadError = refreshInventoryAmounts()
+				if not loaded then
+					showStatus(loadError, true)
+				end
+			end
+			renderRecipes()
+			renderPreview()
+		end
+	end)
 	craftUpdated.OnClientEvent:Connect(function(state, eventName, message)
 		if type(state) == "table" then
 			craftState = state
 		end
-		refreshInventoryAmounts()
+		local loaded, loadError = refreshInventoryAmounts()
+		if not loaded then
+			showStatus(loadError, true)
+		end
 		renderRecipes()
 		renderPreview()
 		renderQueue()

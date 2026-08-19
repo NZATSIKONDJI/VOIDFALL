@@ -15,7 +15,9 @@ local ItemsConfig = require(
 
 local InventoryService = {}
 
-local DEFAULT_MAX_SLOTS = 24
+local BASE_SLOT_COUNT = 10
+local BACKPACK_SLOT_COUNT = 15
+local TOTAL_SLOT_COUNT = BASE_SLOT_COUNT + BACKPACK_SLOT_COUNT
 local DEFAULT_HOTBAR_SLOTS = 6
 local REQUEST_COOLDOWN = 0.08
 
@@ -24,6 +26,7 @@ local inventoryUpdatedRemote
 local moveItemRemote
 local splitStackRemote
 local selectSlotRemote
+local setBackpackEquippedRemote
 
 local lastRequestTimes = {}
 
@@ -66,12 +69,108 @@ end
 
 local function createDefaultInventory()
 	return {
-		MaxSlots = DEFAULT_MAX_SLOTS,
+		SchemaVersion = 3,
+		MaxSlots = BASE_SLOT_COUNT,
+		BaseSlots = BASE_SLOT_COUNT,
+		BackpackSlots = BACKPACK_SLOT_COUNT,
+		HasBackpack = false,
+		BackpackEquipped = false,
 		HotbarSlots = DEFAULT_HOTBAR_SLOTS,
 		SelectedSlot = 1,
 
 		Slots = {},
+		RecoveryItems = {},
 	}
+end
+
+local function findBackpackSlot(inventory)
+	for slotIndex = 1, TOTAL_SLOT_COUNT do
+		local slotData = inventory.Slots[slotIndex]
+		if type(slotData) == "table"
+			and slotData.ItemId == "Backpack"
+		then
+			return slotIndex
+		end
+	end
+
+	return nil
+end
+
+local function refreshInventoryCapacity(inventory)
+	inventory.BaseSlots = BASE_SLOT_COUNT
+	inventory.BackpackSlots = BACKPACK_SLOT_COUNT
+	inventory.BackpackEquipped = inventory.BackpackEquipped == true
+	inventory.HasBackpack = inventory.BackpackEquipped
+		or findBackpackSlot(inventory) ~= nil
+	inventory.MaxSlots = inventory.BackpackEquipped
+		and TOTAL_SLOT_COUNT
+		or BASE_SLOT_COUNT
+end
+
+local function getStorageSlotLimit(inventory)
+	return inventory.BackpackEquipped and TOTAL_SLOT_COUNT or BASE_SLOT_COUNT
+end
+
+local function normalizeBackpackState(inventory)
+	local storedBackpackSlot = nil
+	local removedDuplicates = 0
+
+	for slotIndex = 1, TOTAL_SLOT_COUNT do
+		local slotData = inventory.Slots[slotIndex]
+		if type(slotData) == "table"
+			and slotData.ItemId == "Backpack"
+		then
+			if inventory.BackpackEquipped or storedBackpackSlot then
+				inventory.Slots[slotIndex] = nil
+				removedDuplicates += 1
+			else
+				storedBackpackSlot = slotIndex
+				slotData.Quantity = 1
+			end
+		end
+	end
+
+	if storedBackpackSlot and storedBackpackSlot > BASE_SLOT_COUNT then
+		local emptyBaseSlot = nil
+		for slotIndex = 1, BASE_SLOT_COUNT do
+			if inventory.Slots[slotIndex] == nil then
+				emptyBaseSlot = slotIndex
+				break
+			end
+		end
+
+		if emptyBaseSlot then
+			inventory.Slots[emptyBaseSlot] = inventory.Slots[storedBackpackSlot]
+			inventory.Slots[storedBackpackSlot] = nil
+		else
+			-- Une ancienne sauvegarde ne doit jamais perdre son sac.
+			inventory.Slots[storedBackpackSlot] = nil
+			inventory.BackpackEquipped = true
+		end
+	end
+
+	refreshInventoryCapacity(inventory)
+	return removedDuplicates
+end
+
+local function findEmptyBaseSlot(inventory)
+	for slotIndex = 1, BASE_SLOT_COUNT do
+		if inventory.Slots[slotIndex] == nil then
+			return slotIndex
+		end
+	end
+
+	return nil
+end
+
+local function isBackpackStorageEmpty(inventory)
+	for slotIndex = BASE_SLOT_COUNT + 1, TOTAL_SLOT_COUNT do
+		if type(inventory.Slots[slotIndex]) == "table" then
+			return false
+		end
+	end
+
+	return true
 end
 
 local function isValidSlotIndex(inventory, slotIndex)
@@ -129,20 +228,27 @@ local function getOrCreateRemoteFunction(parent, remoteName)
 	return remote
 end
 
-local function canProcessRequest(player)
+local function canProcessRequest(player, actionName)
 	local now = os.clock()
-	local previousTime = lastRequestTimes[player] or 0
+	local playerTimes = lastRequestTimes[player]
+	if not playerTimes then
+		playerTimes = {}
+		lastRequestTimes[player] = playerTimes
+	end
+
+	local requestKey = actionName or "Default"
+	local previousTime = playerTimes[requestKey] or 0
 
 	if now - previousTime < REQUEST_COOLDOWN then
 		return false
 	end
 
-	lastRequestTimes[player] = now
+	playerTimes[requestKey] = now
 
 	return true
 end
 
-local function addToInventoryData(inventory, itemId, amount)
+local function addToInventoryData(inventory, itemId, amount, requestedSlotLimit)
 	local itemData = ItemsConfig.GetItem(itemId)
 
 	if not itemData then
@@ -151,8 +257,13 @@ local function addToInventoryData(inventory, itemId, amount)
 
 	local maxStack = itemData.MaxStack or 1
 	local remaining = amount
+	local slotLimit = math.clamp(
+		tonumber(requestedSlotLimit) or getStorageSlotLimit(inventory),
+		1,
+		TOTAL_SLOT_COUNT
+	)
 
-	for slotIndex = 1, inventory.MaxSlots do
+	for slotIndex = 1, slotLimit do
 		local slotData = inventory.Slots[slotIndex]
 
 		if slotData
@@ -176,7 +287,7 @@ local function addToInventoryData(inventory, itemId, amount)
 		end
 	end
 
-	for slotIndex = 1, inventory.MaxSlots do
+	for slotIndex = 1, slotLimit do
 		if inventory.Slots[slotIndex] == nil then
 			local amountToAdd = math.min(
 				maxStack,
@@ -199,8 +310,38 @@ local function addToInventoryData(inventory, itemId, amount)
 	return remaining
 end
 
+local function restoreRecoveryItems(inventory)
+	if type(inventory.RecoveryItems) ~= "table" then
+		inventory.RecoveryItems = {}
+		return
+	end
+
+	for itemId, amount in pairs(inventory.RecoveryItems) do
+		local validAmount = tonumber(amount)
+		if itemId == "Backpack"
+			or not ItemsConfig.IsValidItem(itemId)
+			or not validAmount
+			or validAmount <= 0
+		then
+			inventory.RecoveryItems[itemId] = nil
+		else
+			local remaining = addToInventoryData(
+				inventory,
+				itemId,
+				math.floor(validAmount)
+			)
+			inventory.RecoveryItems[itemId] = remaining > 0
+				and remaining
+				or nil
+		end
+	end
+end
+
 local function migrateOldInventory(oldInventory)
 	local newInventory = createDefaultInventory()
+	local migratedBackpackEquipped = false
+	newInventory.BackpackEquipped = true
+	refreshInventoryCapacity(newInventory)
 
 	for itemId, quantity in pairs(oldInventory) do
 		if type(itemId) == "string"
@@ -208,13 +349,27 @@ local function migrateOldInventory(oldInventory)
 			and type(quantity) == "number"
 			and quantity > 0
 		then
-			addToInventoryData(
-				newInventory,
-				itemId,
-				math.floor(quantity)
-			)
+			if itemId == "Backpack" then
+				migratedBackpackEquipped = true
+			else
+				local remaining = addToInventoryData(
+					newInventory,
+					itemId,
+					math.floor(quantity)
+				)
+				if remaining > 0 then
+					newInventory.RecoveryItems[itemId] = remaining
+				end
+			end
 		end
 	end
+
+	newInventory.BackpackEquipped = migratedBackpackEquipped
+	if newInventory.Slots[BASE_SLOT_COUNT + 1] ~= nil then
+		newInventory.BackpackEquipped = true
+	end
+	newInventory.SchemaVersion = 3
+	normalizeBackpackState(newInventory)
 
 	return newInventory
 end
@@ -247,14 +402,35 @@ function InventoryService:EnsureInventory(player)
 		return inventory
 	end
 
-	inventory.MaxSlots =
-		tonumber(inventory.MaxSlots)
-		or DEFAULT_MAX_SLOTS
+	for slotIndex, slotData in pairs(inventory.Slots) do
+		if type(slotIndex) == "number" and slotData == false then
+			inventory.Slots[slotIndex] = nil
+		end
+	end
 
-	inventory.MaxSlots = math.max(
-		1,
-		math.floor(inventory.MaxSlots)
-	)
+	local schemaVersion = tonumber(inventory.SchemaVersion) or 1
+	if schemaVersion < 3 then
+		inventory.BackpackEquipped = inventory.HasBackpack == true
+
+		for slotIndex = BASE_SLOT_COUNT + 1, TOTAL_SLOT_COUNT do
+			if type(inventory.Slots[slotIndex]) == "table" then
+				inventory.BackpackEquipped = true
+				break
+			end
+		end
+
+		inventory.SchemaVersion = 3
+	end
+
+	local removedDuplicateBackpacks = normalizeBackpackState(inventory)
+	if removedDuplicateBackpacks > 0 then
+		warn(
+			"[InventoryService] Sacs dupliqués retirés pour",
+			player.Name,
+			removedDuplicateBackpacks
+		)
+	end
+	restoreRecoveryItems(inventory)
 
 	inventory.HotbarSlots =
 		tonumber(inventory.HotbarSlots)
@@ -293,8 +469,10 @@ function InventoryService:GetItemAmount(player, itemId)
 	if not inventory then
 		return 0
 	end
-
-	local totalAmount = 0
+	local totalAmount = itemId == "Backpack"
+		and inventory.BackpackEquipped
+		and 1
+		or 0
 
 	for slotIndex = 1, inventory.MaxSlots do
 		local slotData = inventory.Slots[slotIndex]
@@ -326,9 +504,15 @@ function InventoryService:CanAddItem(player, itemId, amount)
 	if not inventory then
 		return false
 	end
+	if itemId == "Backpack"
+		and (amount ~= 1 or inventory.HasBackpack)
+	then
+		return false
+	end
 	local maxStack = ItemsConfig.GetMaxStack(itemId)
 	local capacity = 0
-	for slotIndex = 1, inventory.MaxSlots do
+	local slotLimit = getStorageSlotLimit(inventory)
+	for slotIndex = 1, slotLimit do
 		local slotData = inventory.Slots[slotIndex]
 		if not slotData then
 			capacity += maxStack
@@ -363,6 +547,9 @@ function InventoryService:AddItem(player, itemId, amount)
 	if not inventory then
 		return false
 	end
+	if not self:CanAddItem(player, itemId, amount) then
+		return false
+	end
 
 	local remaining = addToInventoryData(
 		inventory,
@@ -387,6 +574,43 @@ function InventoryService:AddItem(player, itemId, amount)
 	return remaining == 0
 end
 
+function InventoryService:RestoreItem(player, itemId, amount)
+	amount = amount or 1
+
+	if not ItemsConfig.IsValidItem(itemId)
+		or not isPositiveInteger(amount)
+	then
+		return false
+	end
+
+	if itemId == "Backpack" then
+		return self:AddItem(player, itemId, amount)
+	end
+
+	local inventory = self:EnsureInventory(player)
+	if not inventory then
+		return false
+	end
+
+	-- Un remboursement peut retourner dans les slots conservés du sac même
+	-- lorsque celui-ci est temporairement déséquipé.
+	local restoreLimit = inventory.HasBackpack
+		and TOTAL_SLOT_COUNT
+		or BASE_SLOT_COUNT
+	local remaining = addToInventoryData(
+		inventory,
+		itemId,
+		amount,
+		restoreLimit
+	)
+
+	if remaining < amount then
+		self:SyncInventory(player)
+	end
+
+	return remaining == 0
+end
+
 function InventoryService:RemoveItem(player, itemId, amount)
 	amount = amount or 1
 
@@ -402,6 +626,15 @@ function InventoryService:RemoveItem(player, itemId, amount)
 
 	if not inventory then
 		return false
+	end
+	if itemId == "Backpack" then
+		-- Un sac porté, ou contenant encore des ressources, ne peut pas être
+		-- consommé ou supprimé implicitement.
+		if inventory.BackpackEquipped
+			or not isBackpackStorageEmpty(inventory)
+		then
+			return false
+		end
 	end
 
 	local remaining = amount
@@ -439,6 +672,72 @@ function InventoryService:RemoveItem(player, itemId, amount)
 	self:SyncInventory(player)
 
 	return true
+end
+
+function InventoryService:EquipBackpack(player, slotIndex)
+	local inventory = self:EnsureInventory(player)
+	if not inventory then
+		return false, "Inventaire indisponible."
+	end
+
+	if inventory.BackpackEquipped then
+		return false, "Le sac à dos est déjà équipé."
+	end
+
+	if type(slotIndex) ~= "number"
+		or slotIndex ~= math.floor(slotIndex)
+		or slotIndex < 1
+		or slotIndex > BASE_SLOT_COUNT
+	then
+		return false, "Emplacement du sac invalide."
+	end
+
+	local slotData = inventory.Slots[slotIndex]
+	if not slotData or slotData.ItemId ~= "Backpack" then
+		return false, "Aucun sac à dos dans cet emplacement."
+	end
+
+	-- Le sac quitte l'inventaire et occupe l'emplacement d'équipement DOS.
+	inventory.Slots[slotIndex] = nil
+	inventory.BackpackEquipped = true
+	normalizeBackpackState(inventory)
+	self:SyncInventory(player)
+
+	return true, "Sac à dos équipé : 15 emplacements débloqués."
+end
+
+function InventoryService:UnequipBackpack(player)
+	local inventory = self:EnsureInventory(player)
+	if not inventory then
+		return false, "Inventaire indisponible."
+	end
+
+	if not inventory.BackpackEquipped then
+		return false, "Aucun sac à dos n'est équipé."
+	end
+
+	local emptySlot = findEmptyBaseSlot(inventory)
+	if not emptySlot then
+		return false, "Libère un emplacement de base avant de retirer le sac."
+	end
+
+	inventory.Slots[emptySlot] = {
+		ItemId = "Backpack",
+		Quantity = 1,
+	}
+	inventory.BackpackEquipped = false
+	normalizeBackpackState(inventory)
+	self:SyncInventory(player)
+
+	return true, "Sac à dos retiré et replacé dans l'inventaire."
+end
+
+function InventoryService:SetBackpackEquipped(player, shouldEquip, slotIndex)
+	if shouldEquip then
+		return self:EquipBackpack(player, slotIndex)
+	end
+
+	return self:UnequipBackpack(player)
 end
 
 function InventoryService:GetSlot(player, slotIndex)
@@ -479,6 +778,12 @@ function InventoryService:RemoveFromSlot(
 	local slotData = inventory.Slots[slotIndex]
 
 	if not slotData or slotData.Quantity < amount then
+		return false
+	end
+
+	if slotData.ItemId == "Backpack"
+		and not isBackpackStorageEmpty(inventory)
+	then
 		return false
 	end
 
@@ -693,15 +998,19 @@ function InventoryService:GetClientInventory(player)
 
 	local clientInventory = {
 		MaxSlots = inventory.MaxSlots,
+		BaseSlots = BASE_SLOT_COUNT,
+		BackpackSlots = BACKPACK_SLOT_COUNT,
+		HasBackpack = inventory.HasBackpack,
+		BackpackEquipped = inventory.BackpackEquipped,
 		HotbarSlots = inventory.HotbarSlots,
 		SelectedSlot = inventory.SelectedSlot,
 		Slots = {},
 	}
 
-	for slotIndex = 1, inventory.MaxSlots do
+	for slotIndex = 1, TOTAL_SLOT_COUNT do
 		local slotData = inventory.Slots[slotIndex]
 
-		if slotData then
+		if slotIndex <= inventory.MaxSlots and slotData then
 			clientInventory.Slots[slotIndex] = {
 				ItemId = slotData.ItemId,
 				Quantity = slotData.Quantity,
@@ -740,6 +1049,14 @@ function InventoryService:SyncInventory(player)
 	player:SetAttribute(
 		"Inventory_MaxSlots",
 		inventory.MaxSlots
+	)
+
+	player:SetAttribute("Inventory_BaseSlots", BASE_SLOT_COUNT)
+	player:SetAttribute("Inventory_BackpackSlots", BACKPACK_SLOT_COUNT)
+	player:SetAttribute("Inventory_HasBackpack", inventory.HasBackpack)
+	player:SetAttribute(
+		"Inventory_BackpackEquipped",
+		inventory.BackpackEquipped
 	)
 
 	player:SetAttribute(
@@ -829,6 +1146,11 @@ function InventoryService:Init()
 		"SelectInventorySlot"
 	)
 
+	setBackpackEquippedRemote = getOrCreateRemoteFunction(
+		networkFolder,
+		"SetBackpackEquipped"
+	)
+
 	print("[InventoryService] Initialisé")
 end
 
@@ -839,17 +1161,17 @@ function InventoryService:Start()
 
 	moveItemRemote.OnServerEvent:Connect(
 		function(player, fromSlotIndex, toSlotIndex)
-			if type(fromSlotIndex) ~= "number"
-				or type(toSlotIndex) ~= "number"
+			if not canProcessRequest(player, "MoveItem") then
+				return
+			end
+
+			if not isPositiveInteger(fromSlotIndex)
+				or not isPositiveInteger(toSlotIndex)
 			then
 				return
 			end
 
-			self:MoveItem(
-				player,
-				math.floor(fromSlotIndex),
-				math.floor(toSlotIndex)
-			)
+			self:MoveItem(player, fromSlotIndex, toSlotIndex)
 		end
 	)
 
@@ -860,46 +1182,67 @@ function InventoryService:Start()
 			toSlotIndex,
 			amount
 		)
-			if not canProcessRequest(player) then
+			if not canProcessRequest(player, "SplitStack") then
 				return
 			end
 
-			if type(fromSlotIndex) ~= "number"
-				or type(toSlotIndex) ~= "number"
-				or type(amount) ~= "number"
+			if not isPositiveInteger(fromSlotIndex)
+				or not isPositiveInteger(toSlotIndex)
+				or not isPositiveInteger(amount)
 			then
 				return
 			end
 
 			self:SplitStack(
 				player,
-				math.floor(fromSlotIndex),
-				math.floor(toSlotIndex),
-				math.floor(amount)
+				fromSlotIndex,
+				toSlotIndex,
+				amount
 			)
 		end
 	)
 
 	selectSlotRemote.OnServerEvent:Connect(
 		function(player, slotIndex)
-			if not canProcessRequest(player) then
+			if not canProcessRequest(player, "SelectSlot") then
 				return
 			end
 
-			if type(slotIndex) ~= "number" then
+			if not isPositiveInteger(slotIndex) then
 				return
 			end
 
-			local success = self:SetSelectedSlot(
-				player,
-				math.floor(slotIndex)
-			)
+			local success = self:SetSelectedSlot(player, slotIndex)
 
 			if success then
 				self:SyncInventory(player)
 			end
 		end
 	)
+
+	setBackpackEquippedRemote.OnServerInvoke = function(
+		player,
+		shouldEquip,
+		slotIndex
+	)
+		if not canProcessRequest(player, "BackpackEquipment") then
+			return false, "Action trop rapide."
+		end
+
+		if type(shouldEquip) ~= "boolean" then
+			return false, "Action d'équipement invalide."
+		end
+
+		if shouldEquip and not isPositiveInteger(slotIndex) then
+			return false, "Emplacement du sac invalide."
+		end
+
+		return self:SetBackpackEquipped(
+			player,
+			shouldEquip,
+			shouldEquip and slotIndex or nil
+		)
+	end
 
 	Players.PlayerAdded:Connect(function(player)
 		self:InitializePlayer(player)

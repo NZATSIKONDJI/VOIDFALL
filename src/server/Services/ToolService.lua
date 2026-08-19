@@ -326,7 +326,11 @@ function ToolService:RefreshHeldItem(player)
 	end
 	clearHeldItem(character)
 	local itemId = self:GetEquippedItemId(player)
-	if itemId then
+	local itemData = itemId and ItemsConfig.GetItem(itemId)
+
+	-- Seuls les vrais outils possèdent un modèle tenu en main. Les équipements
+	-- (notamment le sac à dos) sont gérés par leur service d'équipement dédié.
+	if itemData and itemData.Category == "Tool" then
 		createHeldModel(character, itemId)
 	end
 end

@@ -9,7 +9,7 @@ function PlayerService:CreatePlayerData(player)
 		return self.PlayerData[player]
 	end
 
-		self.PlayerData[player] = {
+	self.PlayerData[player] = {
 		Health = 100,
 		MaxHealth = 100,
 
@@ -23,44 +23,31 @@ function PlayerService:CreatePlayerData(player)
 		MaxStamina = 100,
 
 		Inventory = {
-	MaxSlots = 24,
-	HotbarSlots = 6,
-	SelectedSlot = 1,
+			SchemaVersion = 3,
+			MaxSlots = 10,
+			BaseSlots = 10,
+			BackpackSlots = 15,
+			HasBackpack = false,
+			BackpackEquipped = false,
+			HotbarSlots = 6,
+			SelectedSlot = 1,
 
-	Slots = {
-		[7] = {
-			ItemId = "Berries",
-			Quantity = 10,
+			Slots = {
+				[1] = { ItemId = "Knife", Quantity = 1 },
+				[2] = { ItemId = "Fiber", Quantity = 10 },
+				[4] = { ItemId = "Hammer", Quantity = 1 },
+				[5] = { ItemId = "Rope", Quantity = 10 },
+				[6] = { ItemId = "Bandage", Quantity = 10 },
+				[7] = { ItemId = "Berries", Quantity = 10 },
+				[8] = { ItemId = "WaterBottle", Quantity = 5 },
+				[9] = { ItemId = "Stone", Quantity = 5 },
+				[10] = { ItemId = "Wood", Quantity = 15 },
+			},
 		},
 
-		[8] = {
-			ItemId = "WaterBottle",
-			Quantity = 5,
-		},
-
-		[9] = {
-			ItemId = "Stone",
-			Quantity = 5,
-		},
-
-		[10] = {
-			ItemId = "Wood",
-			Quantity = 15,
-		},
-
-		[1] = { ItemId = "Axe", Quantity = 1 },
-		[2] = { ItemId = "Pickaxe", Quantity = 1 },
-		[3] = { ItemId = "Knife", Quantity = 1 },
-		[4] = { ItemId = "Hammer", Quantity = 1 },
-	},
-},
-		
 		IsRunning = false,
-		
-		}
-		
-	
-	
+	}
+
 	player:SetAttribute("Health", 100)
 	player:SetAttribute("MaxHealth", 100)
 
@@ -74,8 +61,6 @@ function PlayerService:CreatePlayerData(player)
 	player:SetAttribute("MaxStamina", 100)
 
 	player:SetAttribute("IsRunning", false)
-	
-	
 
 	print("[PlayerService] Données créées pour", player.Name)
 
@@ -97,7 +82,6 @@ function PlayerService:Init()
 end
 
 function PlayerService:Start()
-
 	Players.PlayerAdded:Connect(function(player)
 		self:CreatePlayerData(player)
 	end)
@@ -108,11 +92,9 @@ function PlayerService:Start()
 
 	for _, player in ipairs(Players:GetPlayers()) do
 		self:CreatePlayerData(player)
-        
 	end
 
 	print("[PlayerService] Démarré")
-
 end
 
 return PlayerService

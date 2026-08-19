@@ -140,7 +140,13 @@ local function formatDrops(drops)
 	for _, drop in ipairs(drops or {}) do
 		table.insert(parts, string.format("%s x%d", tostring(drop.ItemId), drop.Quantity or 0))
 	end
-	return #parts > 0 and table.concat(parts, ", ") or "Inventaire plein"
+	if #parts > 0 then
+		return table.concat(parts, ", ")
+	end
+	if Players.LocalPlayer:GetAttribute("Inventory_BackpackEquipped") ~= true then
+		return "Inventaire plein — équipe un sac à dos (+15)"
+	end
+	return "Inventaire plein"
 end
 
 function ResourceController:Init()

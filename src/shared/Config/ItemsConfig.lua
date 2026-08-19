@@ -82,7 +82,7 @@ local ItemsConfig = {
 
 		MaxStack = 50,
 
-		Icon = "rbxassetid://1205589861925090",
+		Icon = "rbxassetid://120558986192509",
 	},
 
 	CopperOre = {
@@ -114,6 +114,12 @@ local ItemsConfig = {
 		Category = "Tool", MaxStack = 1, Icon = "rbxassetid://109850025571476",
 		ModelAssetId = 97763672351788,
 	},
+	Backpack = {
+		Id = "Backpack", DisplayName = "Sac à dos",
+		Description = "Équipe-le dans le dos pour débloquer 15 emplacements supplémentaires.",
+		Category = "Equipment", MaxStack = 1, Icon = "rbxassetid://86101195310814",
+		Unique = true, InventorySlotsBonus = 15, EquipmentSlot = "Back",
+	},
 	StoneAxe = {
 		Id = "StoneAxe", DisplayName = "Hache en pierre",
 		Description = "Une hache robuste pour récolter le bois.",
@@ -132,12 +138,12 @@ local ItemsConfig = {
 	Rope = {
 		Id = "Rope", DisplayName = "Corde",
 		Description = "Un composant souple en fibres tressées.",
-		Category = "Component", MaxStack = 20, Icon = "",
+		Category = "Component", MaxStack = 20, Icon = "rbxassetid://128713172394682",
 	},
 	Bandage = {
 		Id = "Bandage", DisplayName = "Bandage",
 		Description = "Un bandage fabriqué avec des plantes.",
-		Category = "Consumable", MaxStack = 10, Icon = "",
+		Category = "Consumable", MaxStack = 10, Icon = "rbxassetid://110476939440504",
 	},
 }
 

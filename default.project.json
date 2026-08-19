@@ -16,6 +16,11 @@
 
       "Network": {
         "$className": "Folder"
+      },
+
+      "BackpackModels": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true
       }
     },
 

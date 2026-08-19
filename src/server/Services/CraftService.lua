@@ -88,15 +88,54 @@ local function hasIngredients(player, recipe, quantity)
 end
 
 local function removeIngredients(player, recipe, quantity)
+	local removedIngredients = {}
+
 	for itemId, amount in pairs(recipe.Ingredients) do
-		InventoryService:RemoveItem(player, itemId, amount * quantity)
+		local totalAmount = amount * quantity
+		local amountBefore = InventoryService:GetItemAmount(player, itemId)
+		local removeSucceeded = InventoryService:RemoveItem(
+			player,
+			itemId,
+			totalAmount
+		)
+		local amountAfter = InventoryService:GetItemAmount(player, itemId)
+		local removedAmount = math.max(0, amountBefore - amountAfter)
+
+		if removedAmount > 0 then
+			removedIngredients[itemId] = removedAmount
+		end
+
+		if not removeSucceeded or removedAmount ~= totalAmount then
+			for removedItemId, rollbackAmount in pairs(removedIngredients) do
+				InventoryService:RestoreItem(
+					player,
+					removedItemId,
+					rollbackAmount
+				)
+			end
+
+			return false, itemId
+		end
 	end
+
+	return true
 end
 
 local function refundIngredients(player, recipe, quantity)
+	local fullyRefunded = true
+
 	for itemId, amount in pairs(recipe.Ingredients) do
-		InventoryService:AddItem(player, itemId, amount * quantity)
+		if not InventoryService:RestoreItem(player, itemId, amount * quantity) then
+			fullyRefunded = false
+			warn(
+				"[CraftService] Remboursement incomplet pour",
+				player.Name,
+				itemId
+			)
+		end
 	end
+
+	return fullyRefunded
 end
 
 local function findJobIndex(queue, jobId)
@@ -134,11 +173,68 @@ function CraftService:StartNextJob(player)
 		local resultAmount = recipe.Result.Quantity * job.Quantity
 		local hasSpace = InventoryService:CanAddItem(player, recipe.Result.ItemId, resultAmount)
 		if not hasSpace then
-			refundIngredients(player, recipe, job.Quantity)
-			sync(player, "Error", "Inventaire plein : fabrication remboursée.")
+			local fullyRefunded = refundIngredients(player, recipe, job.Quantity)
+			sync(
+				player,
+				"Error",
+				fullyRefunded
+					and "Inventaire plein : fabrication remboursée."
+					or "Inventaire plein : remboursement incomplet."
+			)
 		else
-			InventoryService:AddItem(player, recipe.Result.ItemId, resultAmount)
-			sync(player, "Completed", recipe.DisplayName .. " fabriqué.")
+			local resultAmountBefore = InventoryService:GetItemAmount(
+				player,
+				recipe.Result.ItemId
+			)
+			local added = InventoryService:AddItem(
+				player,
+				recipe.Result.ItemId,
+				resultAmount
+			)
+			local resultAmountAfter = InventoryService:GetItemAmount(
+				player,
+				recipe.Result.ItemId
+			)
+			local addedAmount = resultAmountAfter - resultAmountBefore
+			if added and addedAmount == resultAmount then
+				sync(player, "Completed", recipe.DisplayName .. " fabriqué.")
+				print(
+					"[CraftService] Fabrication terminée :",
+					player.Name,
+					recipe.Result.ItemId,
+					resultAmount
+				)
+			else
+				if addedAmount > 0 then
+					InventoryService:RemoveItem(
+						player,
+						recipe.Result.ItemId,
+						addedAmount
+					)
+				end
+
+				warn(
+					"[CraftService] Résultat incohérent :",
+					player.Name,
+					recipe.Result.ItemId,
+					"attendu =",
+					resultAmount,
+					"ajouté =",
+					addedAmount
+				)
+				local fullyRefunded = refundIngredients(
+					player,
+					recipe,
+					job.Quantity
+				)
+				sync(
+					player,
+					"Error",
+					fullyRefunded
+						and "Ajout impossible : fabrication remboursée."
+						or "Ajout impossible : remboursement incomplet."
+				)
+			end
 		end
 		self:StartNextJob(player)
 	end)
@@ -146,17 +242,32 @@ end
 
 function CraftService:RequestCraft(player, recipeId, quantity)
 	quantity = tonumber(quantity) or 1
-	if type(recipeId) ~= "string" or quantity ~= math.floor(quantity) or quantity < 1 or quantity > 20 then
+	if type(recipeId) ~= "string" or quantity ~= math.floor(quantity) or quantity < 1 then
 		return false, "Demande invalide."
 	end
 	local recipe = RecipesConfig.Get(recipeId)
 	if not recipe then
 		return false, "Recette inconnue."
 	end
+	local maxQuantity = tonumber(recipe.MaxQuantity) or 20
+	if quantity > maxQuantity then
+		return false, "Quantité maximale dépassée."
+	end
 	if not isUnlocked(player, recipe) then
 		return false, "Cette recette est verrouillée."
 	end
 	local queue = getQueue(player)
+	if recipe.Result.ItemId == "Backpack" then
+		if InventoryService:HasItem(player, "Backpack", 1) then
+			return false, "Tu possèdes déjà un sac à dos."
+		end
+		for _, queuedJob in ipairs(queue) do
+			local queuedRecipe = RecipesConfig.Get(queuedJob.RecipeId)
+			if queuedRecipe and queuedRecipe.Result.ItemId == "Backpack" then
+				return false, "Un sac à dos est déjà en fabrication."
+			end
+		end
+	end
 	if #queue >= MAX_QUEUE_SIZE then
 		return false, "La file de fabrication est pleine."
 	end
@@ -165,7 +276,16 @@ function CraftService:RequestCraft(player, recipeId, quantity)
 		return false, "Ressource manquante : " .. tostring(missingItem)
 	end
 
-	removeIngredients(player, recipe, quantity)
+	local ingredientsRemoved, failedItem = removeIngredients(
+		player,
+		recipe,
+		quantity
+	)
+	if not ingredientsRemoved then
+		return false,
+			"Impossible de retirer la ressource : "
+			.. tostring(failedItem)
+	end
 	nextJobId += 1
 	local job = {
 		JobId = nextJobId,
@@ -177,6 +297,12 @@ function CraftService:RequestCraft(player, recipeId, quantity)
 	table.insert(queue, job)
 	self:StartNextJob(player)
 	sync(player, "Queued", recipe.DisplayName .. " ajouté à la file.")
+	print(
+		"[CraftService] Fabrication acceptée :",
+		player.Name,
+		recipe.Id,
+		quantity
+	)
 	return true
 end
 
@@ -194,8 +320,14 @@ function CraftService:CancelCraft(player, jobId)
 	if processingJobs[player] == job.JobId then
 		processingJobs[player] = nil
 	end
-	refundIngredients(player, recipe, job.Quantity)
-	sync(player, "Cancelled", recipe.DisplayName .. " annulé et remboursé.")
+	local fullyRefunded = refundIngredients(player, recipe, job.Quantity)
+	sync(
+		player,
+		fullyRefunded and "Cancelled" or "Error",
+		fullyRefunded
+			and recipe.DisplayName .. " annulé et remboursé."
+			or recipe.DisplayName .. " annulé : remboursement incomplet."
+	)
 	self:StartNextJob(player)
 	return true
 end
@@ -224,8 +356,20 @@ end
 
 function CraftService:Start()
 	requestRemote.OnServerEvent:Connect(function(player, recipeId, quantity)
+		print(
+			"[CraftService] Demande reçue :",
+			player.Name,
+			tostring(recipeId),
+			tostring(quantity)
+		)
 		local success, message = self:RequestCraft(player, recipeId, quantity)
 		if not success then
+			warn(
+				"[CraftService] Demande refusée :",
+				player.Name,
+				tostring(recipeId),
+				tostring(message)
+			)
 			sync(player, "Error", message)
 		end
 	end)

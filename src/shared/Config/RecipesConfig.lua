@@ -39,6 +39,17 @@ local RecipesConfig = {
 		Ingredients = { Fiber = 2, Herb = 1 },
 		Result = { ItemId = "Bandage", Quantity = 1 },
 	},
+	Backpack = {
+		Id = "Backpack",
+		DisplayName = "Sac à dos",
+		Description = "Équipe un sac et débloque 15 emplacements supplémentaires.",
+		Category = "Equipment",
+		Duration = 6,
+		Locked = false,
+		MaxQuantity = 1,
+		Ingredients = { Fiber = 8, Rope = 2, Wood = 2 },
+		Result = { ItemId = "Backpack", Quantity = 1 },
+	},
 	CopperHammer = {
 		Id = "CopperHammer",
 		DisplayName = "Marteau en cuivre",
