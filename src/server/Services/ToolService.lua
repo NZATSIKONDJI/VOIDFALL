@@ -15,6 +15,14 @@ local playerConnections = {}
 local holdAnimationTracks = setmetatable({}, { __mode = "k" })
 local toolModelAssetCache = {}
 
+local heldItemCategories = {
+	Tool = true,
+	Weapon = true,
+	Resource = true,
+	Component = true,
+	Consumable = true,
+}
+
 local toolAlternatives = {
 	Axe = { Axe = true, StoneAxe = true },
 	Pickaxe = { Pickaxe = true, StonePickaxe = true },
@@ -245,10 +253,19 @@ local function attachModelToHand(character, model, itemId)
 
 	for _, descendant in ipairs(model:GetDescendants()) do
 		if descendant:IsA("BasePart") then
+			descendant.Anchored = false
 			descendant.CanCollide = false
 			descendant.CanTouch = false
 			descendant.CanQuery = false
 			descendant.Massless = true
+
+			if descendant ~= primaryPart then
+				local weld = Instance.new("WeldConstraint")
+				weld.Name = "HeldItemWeld"
+				weld.Part0 = primaryPart
+				weld.Part1 = descendant
+				weld.Parent = descendant
+			end
 		end
 	end
 
@@ -328,9 +345,9 @@ function ToolService:RefreshHeldItem(player)
 	local itemId = self:GetEquippedItemId(player)
 	local itemData = itemId and ItemsConfig.GetItem(itemId)
 
-	-- Seuls les vrais outils possèdent un modèle tenu en main. Les équipements
+	-- Les objets manipulables utilisent leur modèle tenu en main. Les équipements
 	-- (notamment le sac à dos) sont gérés par leur service d'équipement dédié.
-	if itemData and itemData.Category == "Tool" then
+	if itemData and heldItemCategories[itemData.Category] then
 		createHeldModel(character, itemId)
 	end
 end

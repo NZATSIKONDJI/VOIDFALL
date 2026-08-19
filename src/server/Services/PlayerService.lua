@@ -33,15 +33,16 @@ function PlayerService:CreatePlayerData(player)
 			SelectedSlot = 1,
 
 			Slots = {
-				[1] = { ItemId = "Knife", Quantity = 1 },
+				[1] = { ItemId = "Berries", Quantity = 10 },
 				[2] = { ItemId = "Fiber", Quantity = 10 },
-				[4] = { ItemId = "Hammer", Quantity = 1 },
+				[3] = { ItemId = "Herb", Quantity = 10 },
+				[4] = { ItemId = "Stone", Quantity = 10 },
 				[5] = { ItemId = "Rope", Quantity = 10 },
 				[6] = { ItemId = "Bandage", Quantity = 10 },
-				[7] = { ItemId = "Berries", Quantity = 10 },
-				[8] = { ItemId = "WaterBottle", Quantity = 5 },
-				[9] = { ItemId = "Stone", Quantity = 5 },
-				[10] = { ItemId = "Wood", Quantity = 15 },
+				[7] = { ItemId = "WaterBottle", Quantity = 10 },
+				[8] = { ItemId = "Wood", Quantity = 10 },
+				[9] = { ItemId = "CookedMeat", Quantity = 10 },
+				
 			},
 		},
 

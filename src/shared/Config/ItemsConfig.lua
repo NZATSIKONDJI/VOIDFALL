@@ -7,7 +7,7 @@ local ItemsConfig = {
 
 		MaxStack = 20,
 
-		-- Remplacer par l'Asset ID Roblox après import
+		
 		Icon = "rbxassetid://94613311023376",
 
 		Consumable = {
@@ -82,7 +82,7 @@ local ItemsConfig = {
 
 		MaxStack = 50,
 
-		Icon = "rbxassetid://120558986192509",
+		Icon = "rbxassetid://127002445285254",
 	},
 
 	CopperOre = {
@@ -93,7 +93,7 @@ local ItemsConfig = {
 	Herb = {
 		Id = "Herb", DisplayName = "Herbe médicinale",
 		Description = "Une plante utile pour les préparations.",
-		Category = "Resource", MaxStack = 50, Icon = "",
+		Category = "Resource", MaxStack = 50, Icon = "rbxassetid://100379384256579",
 	},
 	Axe = {
 		Id = "Axe", DisplayName = "Hache", Description = "Récolte le bois.",
