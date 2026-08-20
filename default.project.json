@@ -21,6 +21,11 @@
       "BackpackModels": {
         "$className": "Folder",
         "$ignoreUnknownInstances": true
+      },
+
+      "ItemModels": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true
       }
     },
 

@@ -5,7 +5,7 @@ local Workspace = game:GetService("Workspace")
 local ResourcesConfig = require(
 	ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("ResourcesConfig")
 )
-local ToolService = require(script.Parent.ToolService)
+local ItemService = require(script.Parent.ItemService)
 local DropService = require(script.Parent.DropService)
 
 local ResourceService = {}
@@ -87,7 +87,7 @@ function ResourceService:Harvest(player, node)
 	end
 	playerHarvestTimes[player] = now
 
-	if not ToolService:HasRequiredTool(player, config.RequiredTool) then
+	if not ItemService:HasRequiredTool(player, config.RequiredTool) then
 		feedbackRemote:FireClient(player, "Error", {
 			Message = "Outil requis : " .. tostring(config.RequiredTool),
 		})

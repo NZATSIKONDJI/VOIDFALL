@@ -30,6 +30,10 @@ ReplicatedStorage
          └─ BodyBackAttachment
 ```
 
+Les autres objets peuvent être préparés sur un Rig R15 puis stockés comme
+`Accessory` dans `ReplicatedStorage/ItemModels`. Voir
+`docs/ITEM_MODELS_R15.md` pour la structure et la commande de configuration.
+
 ## Persistance
 
 Les slots 1 à 25 et `BackpackEquipped` doivent tous être sauvegardés, y compris

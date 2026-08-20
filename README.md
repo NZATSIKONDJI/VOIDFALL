@@ -122,7 +122,7 @@ Marteau
 Services concernés :
 
 ResourceService
-ToolService
+ItemService
 DropService
 Sprint 4 — Craft
 
