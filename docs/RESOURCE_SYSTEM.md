@@ -5,7 +5,8 @@ Ajoute-lui un attribut texte `ResourceId` parmi :
 
 - `Tree`
 - `Rock`
-- `Ore`
+- `IronOre`
+- `GroundIron`
 - `Plant`
 - `GroundWood`
 

@@ -31,7 +31,7 @@ local heldItemCategories = {
 local toolAlternatives = {
 	Axe = { Axe = true, StoneAxe = true },
 	Pickaxe = { Pickaxe = true, StonePickaxe = true },
-	Hammer = { Hammer = true, CopperHammer = true },
+	Hammer = { Hammer = true, IronHammer = true },
 	Knife = { Knife = true },
 }
 

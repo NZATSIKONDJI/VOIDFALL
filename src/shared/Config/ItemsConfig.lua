@@ -85,10 +85,15 @@ local ItemsConfig = {
 		Icon = "rbxassetid://127002445285254",
 	},
 
-	CopperOre = {
-		Id = "CopperOre", DisplayName = "Minerai de cuivre",
-		Description = "Un minerai rare utilisé pour la fabrication.",
-		Category = "Resource", MaxStack = 50, Icon = "",
+	ScrapMetal = {
+		Id = "ScrapMetal", DisplayName = "Fer",
+		Description = "Un métal utilisé pour les constructions et fabrications avancées.",
+		Category = "Resource", MaxStack = 50, Icon = "rbxassetid://97327096995415",
+	},
+	IronOre = {
+		Id = "IronOre", DisplayName = "Minerai de fer",
+		Description = "Un minerai brut extrait des gisements de fer.",
+		Category = "Resource", MaxStack = 50, Icon = "rbxassetid://101924497952567",
 	},
 	Herb = {
 		Id = "Herb", DisplayName = "Herbe médicinale",
@@ -130,8 +135,8 @@ local ItemsConfig = {
 		Description = "Une pioche robuste pour les minerais.",
 		Category = "Tool", MaxStack = 1, Icon = "",
 	},
-	CopperHammer = {
-		Id = "CopperHammer", DisplayName = "Marteau en cuivre",
+	IronHammer = {
+		Id = "IronHammer", DisplayName = "Marteau en fer",
 		Description = "Un marteau avancé de construction.",
 		Category = "Tool", MaxStack = 1, Icon = "",
 	},

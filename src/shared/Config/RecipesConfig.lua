@@ -50,15 +50,15 @@ local RecipesConfig = {
 		Ingredients = { Fiber = 8, Rope = 2, Wood = 2 },
 		Result = { ItemId = "Backpack", Quantity = 1 },
 	},
-	CopperHammer = {
-		Id = "CopperHammer",
-		DisplayName = "Marteau en cuivre",
+	IronHammer = {
+		Id = "IronHammer",
+		DisplayName = "Marteau en fer",
 		Description = "Un marteau avancé à débloquer.",
 		Category = "Tools",
 		Duration = 6,
 		Locked = true,
-		Ingredients = { Wood = 3, CopperOre = 6 },
-		Result = { ItemId = "CopperHammer", Quantity = 1 },
+		Ingredients = { Wood = 3, IronOre = 6 },
+		Result = { ItemId = "IronHammer", Quantity = 1 },
 	},
 }
 

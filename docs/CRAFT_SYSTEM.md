@@ -22,5 +22,5 @@ ou porte déjà un sac, ainsi que lorsqu'un sac est présent dans la file.
 Une autre mécanique de progression peut débloquer une recette côté serveur avec :
 
 ```lua
-CraftService:UnlockRecipe(player, "CopperHammer")
+CraftService:UnlockRecipe(player, "IronHammer")
 ```
