@@ -3,6 +3,9 @@ local TweenService = game:GetService("TweenService")
 local StatBar = {}
 StatBar.__index = StatBar
 
+local HUD_BACKGROUND_COLOR = Color3.fromRGB(0, 0, 0)
+local HUD_STROKE_COLOR = Color3.fromRGB(48, 48, 48)
+
 local TWEEN_INFO = TweenInfo.new(
 	0.15,
 	Enum.EasingStyle.Quad,
@@ -18,8 +21,8 @@ function StatBar.new(parent, config)
 	self.Container = Instance.new("Frame")
 	self.Container.Name = config.Name .. "Bar"
 	self.Container.Size = UDim2.new(1, 0, 0, 34)
-	self.Container.BackgroundColor3 = Color3.fromRGB(17, 20, 23)
-	self.Container.BackgroundTransparency = 0.1
+	self.Container.BackgroundColor3 = HUD_BACKGROUND_COLOR
+	self.Container.BackgroundTransparency = 0
 	self.Container.BorderSizePixel = 0
 	self.Container.LayoutOrder = config.LayoutOrder or 0
 	self.Container.Parent = parent
@@ -29,8 +32,8 @@ function StatBar.new(parent, config)
 	containerCorner.Parent = self.Container
 
 	local containerStroke = Instance.new("UIStroke")
-	containerStroke.Color = Color3.fromRGB(80, 86, 92)
-	containerStroke.Transparency = 0.45
+	containerStroke.Color = HUD_STROKE_COLOR
+	containerStroke.Transparency = 0.25
 	containerStroke.Thickness = 1
 	containerStroke.Parent = self.Container
 
@@ -50,7 +53,7 @@ function StatBar.new(parent, config)
 	self.Track.AnchorPoint = Vector2.new(0, 0.5)
 	self.Track.Position = UDim2.new(0, 40, 0.5, 0)
 	self.Track.Size = UDim2.new(1, -48, 0, 20)
-	self.Track.BackgroundColor3 = Color3.fromRGB(38, 42, 46)
+	self.Track.BackgroundColor3 = HUD_BACKGROUND_COLOR
 	self.Track.BorderSizePixel = 0
 	self.Track.ClipsDescendants = true
 	self.Track.Parent = self.Container

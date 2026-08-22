@@ -37,6 +37,15 @@ local ACTION_NAME = "InventoryHotbarSelection"
 local SLOT_SIZE = 62
 local SLOT_PADDING = 7
 
+-- Palette commune avec le fond noir des icones d'objets.
+local HUD_BACKGROUND_COLOR = Color3.fromRGB(0, 0, 0)
+local SLOT_HOVER_BACKGROUND_COLOR = Color3.fromRGB(18, 18, 18)
+local SLOT_DRAG_BACKGROUND_COLOR = Color3.fromRGB(30, 30, 30)
+local SLOT_LOCKED_BACKGROUND_COLOR = Color3.fromRGB(8, 8, 8)
+local SLOT_STROKE_COLOR = Color3.fromRGB(48, 48, 48)
+local SLOT_LOCKED_STROKE_COLOR = Color3.fromRGB(34, 34, 34)
+local SLOT_TEXT_COLOR = Color3.fromRGB(245, 245, 238)
+
 local currentInventory = nil
 local inventoryOpen = false
 local pressedSlot = nil
@@ -363,7 +372,7 @@ local function createSlot(parent, slotIndex, isHotbar)
 
 	button.Name = "Slot_" .. slotIndex
 	button.Size = UDim2.fromOffset(SLOT_SIZE, SLOT_SIZE)
-	button.BackgroundColor3 = Color3.fromRGB(31, 33, 31)
+	button.BackgroundColor3 = HUD_BACKGROUND_COLOR
 	button.BorderSizePixel = 0
 	button.AutoButtonColor = false
 	button.Active = true
@@ -379,7 +388,7 @@ local function createSlot(parent, slotIndex, isHotbar)
 
 	local stroke = createStroke(
 		button,
-		Color3.fromRGB(78, 81, 74),
+		SLOT_STROKE_COLOR,
 		1,
 		0.15
 	)
@@ -390,13 +399,18 @@ local function createSlot(parent, slotIndex, isHotbar)
 		isHotbar and (hotbarLabels[slotIndex] or tostring(slotIndex)) or tostring(slotIndex)
 	)
 
-	slotNumber.Position = UDim2.fromOffset(6, 4)
-	slotNumber.Size = UDim2.fromOffset(20, 18)
+	slotNumber.Position = UDim2.fromOffset(3, 2)
+	slotNumber.Size = UDim2.fromOffset(18, 16)
 	slotNumber.TextXAlignment = Enum.TextXAlignment.Left
 	slotNumber.TextYAlignment = Enum.TextYAlignment.Top
-	slotNumber.TextColor3 = Color3.fromRGB(155, 158, 149)
+	slotNumber.TextColor3 = isHotbar
+		and SLOT_TEXT_COLOR
+		or Color3.fromRGB(155, 158, 149)
+	slotNumber.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	slotNumber.TextStrokeTransparency = isHotbar and 0.2 or 1
 	slotNumber.TextSize = 11
 	slotNumber.Font = Enum.Font.GothamBold
+	slotNumber.ZIndex = 4
 
 	local icon = Instance.new("ImageLabel")
 
@@ -428,7 +442,7 @@ local function createSlot(parent, slotIndex, isHotbar)
 	quantity.TextYAlignment = Enum.TextYAlignment.Bottom
 	quantity.TextSize = 13
 	quantity.Font = Enum.Font.GothamBold
-	quantity.TextColor3 = Color3.fromRGB(245, 245, 238)
+	quantity.TextColor3 = SLOT_TEXT_COLOR
 
 	local itemName = createTextLabel(button, "ItemName", "")
 
@@ -505,8 +519,8 @@ selectedIndicator.Position = UDim2.fromScale(0.5, 1)
 			TweenInfo.new(0.1),
 			{
 				BackgroundColor3 = dragging
-					and Color3.fromRGB(58, 62, 54)
-					or Color3.fromRGB(42, 45, 41),
+					and SLOT_DRAG_BACKGROUND_COLOR
+					or SLOT_HOVER_BACKGROUND_COLOR,
 			}
 		):Play()
 	end)
@@ -522,8 +536,8 @@ selectedIndicator.Position = UDim2.fromScale(0.5, 1)
 			TweenInfo.new(0.1),
 			{
 				BackgroundColor3 = slot.IsAccessible
-					and Color3.fromRGB(31, 33, 31)
-					or Color3.fromRGB(21, 23, 21),
+					and HUD_BACKGROUND_COLOR
+					or SLOT_LOCKED_BACKGROUND_COLOR,
 			}
 		):Play()
 	end)
@@ -872,15 +886,15 @@ local function createInterface()
 		SLOT_SIZE + 20
 	)
 
-	hotbarFrame.BackgroundColor3 = Color3.fromRGB(19, 21, 19)
-	hotbarFrame.BackgroundTransparency = 0.12
+	hotbarFrame.BackgroundColor3 = HUD_BACKGROUND_COLOR
+	hotbarFrame.BackgroundTransparency = 0
 	hotbarFrame.BorderSizePixel = 0
 	hotbarFrame.Parent = screenGui
 
 	createCorner(hotbarFrame, 10)
 	createStroke(
 		hotbarFrame,
-		Color3.fromRGB(73, 76, 68),
+		SLOT_STROKE_COLOR,
 		1,
 		0.15
 	)
@@ -947,14 +961,14 @@ local function resetDragHighlights()
 	for _, slot in pairs(inventorySlots) do
 		if slot and slot.Button then
 			slot.Button.BackgroundColor3 = slot.IsAccessible
-				and Color3.fromRGB(31, 33, 31)
-				or Color3.fromRGB(21, 23, 21)
+				and HUD_BACKGROUND_COLOR
+				or SLOT_LOCKED_BACKGROUND_COLOR
 		end
 	end
 
 	for _, slot in pairs(hotbarSlots) do
 		if slot and slot.Button then
-			slot.Button.BackgroundColor3 = Color3.fromRGB(31, 33, 31)
+			slot.Button.BackgroundColor3 = HUD_BACKGROUND_COLOR
 		end
 	end
 end
@@ -1114,13 +1128,13 @@ local function updateSlotVisual(slot, slotData, isAccessible)
 		slot.FallbackIcon.Visible = false
 		slot.Quantity.Text = ""
 		slot.ItemName.Text = ""
-		slot.Button.BackgroundColor3 = Color3.fromRGB(21, 23, 21)
-		slot.Stroke.Color = Color3.fromRGB(54, 57, 52)
+		slot.Button.BackgroundColor3 = SLOT_LOCKED_BACKGROUND_COLOR
+		slot.Stroke.Color = SLOT_LOCKED_STROKE_COLOR
 		slot.Stroke.Thickness = 1
 		return
 	end
 	slot.LockOverlay.Visible = false
-	slot.Button.BackgroundColor3 = Color3.fromRGB(31, 33, 31)
+	slot.Button.BackgroundColor3 = HUD_BACKGROUND_COLOR
 
 	if not slotData then
 		slot.Icon.Image = ""
@@ -1130,7 +1144,7 @@ local function updateSlotVisual(slot, slotData, isAccessible)
 		slot.Quantity.Text = ""
 		slot.ItemName.Text = ""
 
-		slot.Stroke.Color = Color3.fromRGB(78, 81, 74)
+		slot.Stroke.Color = SLOT_STROKE_COLOR
 		slot.Stroke.Thickness = 1
 
 		return
@@ -1171,7 +1185,7 @@ local function updateSlotVisual(slot, slotData, isAccessible)
 		slot.ItemName.Text = slotData.ItemId
 	end
 
-	slot.Stroke.Color = Color3.fromRGB(78, 81, 74)
+	slot.Stroke.Color = SLOT_STROKE_COLOR
 	slot.Stroke.Thickness = 1
 end
 
@@ -1262,7 +1276,7 @@ function InventoryController:UpdateInterface()
 			hotbarSlot.Stroke.Thickness = 2
 		else
 			hotbarSlot.Stroke.Color =
-				Color3.fromRGB(78, 81, 74)
+				SLOT_STROKE_COLOR
 
 			hotbarSlot.Stroke.Thickness = 1
 		end
