@@ -23,6 +23,7 @@ local GetInventory = Network:WaitForChild("GetInventory")
 local InventoryUpdated = Network:WaitForChild("InventoryUpdated")
 
 local ConsumableController = {}
+local HUD_TEXT_COLOR = Color3.fromRGB(255, 255, 255)
 
 local ACTION_NAME = "UseSelectedConsumable"
 local ACTION_PRIORITY = 2500
@@ -166,7 +167,7 @@ local function createTextLabel(parent, name)
 	label.BackgroundTransparency = 1
 	label.BorderSizePixel = 0
 	label.Text = ""
-	label.TextColor3 = Color3.fromRGB(230, 230, 220)
+	label.TextColor3 = HUD_TEXT_COLOR
 	label.Font = Enum.Font.Gotham
 	label.TextSize = 13
 	label.Parent = parent
@@ -251,26 +252,14 @@ local function createInterface()
 	createStroke(messageLabel)
 end
 
-function ConsumableController:ShowMessage(
-	text,
-	isSuccess
-)
+function ConsumableController:ShowMessage(text, _isSuccess)
 	messageToken += 1
 
 	local currentToken = messageToken
 
 	messageLabel.Text = tostring(text or "")
 
-	if isSuccess == true then
-		messageLabel.TextColor3 =
-			Color3.fromRGB(154, 220, 142)
-	elseif isSuccess == false then
-		messageLabel.TextColor3 =
-			Color3.fromRGB(234, 139, 128)
-	else
-		messageLabel.TextColor3 =
-			Color3.fromRGB(230, 230, 220)
-	end
+	messageLabel.TextColor3 = HUD_TEXT_COLOR
 
 	messageLabel.Visible = true
 

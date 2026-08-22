@@ -171,6 +171,7 @@ Construction des fondations
 Construction des murs
 Construction des portes
 Construction des sols
+Construction des toits
 Construction des coffres
 Destruction des structures
 Réparation des structures
@@ -183,10 +184,14 @@ Fondation
 Mur
 Porte
 Sol
+Toit
 Coffre
 Feu de camp
 Établi
 Lit
+
+Documentation technique : docs/BUILDING_SYSTEM.md
+
 Sprint 6 — Combat
 
 Objectif : développer le système de combat du joueur.

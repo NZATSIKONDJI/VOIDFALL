@@ -18,6 +18,7 @@ local getInventory = Network:WaitForChild("GetInventory")
 local inventoryUpdated = Network:WaitForChild("InventoryUpdated")
 
 local CraftController = {}
+local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
 local gui
 local window
@@ -27,12 +28,22 @@ local previewDescription
 local ingredientLabel
 local resultLabel
 local craftButton
+local craftButtonStroke
 local queueFrame
 local statusLabel
 local selectedRecipeId
 local selectedCategory = "All"
 local craftState = { Queue = {}, UnlockedRecipes = {} }
 local inventoryAmounts = {}
+local statusIsInventoryError = false
+local categoryButtons = {}
+
+local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
+local BLACK = Color3.fromRGB(0, 0, 0)
+local NEUTRAL_STROKE = Color3.fromRGB(42, 42, 42)
+local SELECTED_STROKE = Color3.fromRGB(166, 139, 54)
+local AVAILABLE_STROKE = Color3.fromRGB(72, 99, 58)
+local CRAFT_WHEEL_ACTION = "VOIDFALL_CraftRecipeWheel"
 
 local categoryNames = {
 	All = "TOUT",
@@ -53,11 +64,21 @@ local function corner(parent, radius)
 	item.Parent = parent
 end
 
+local function createStroke(parent, color, thickness, transparency)
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = color or NEUTRAL_STROKE
+	stroke.Thickness = thickness or 1
+	stroke.Transparency = transparency or 0
+	stroke.Parent = parent
+	return stroke
+end
+
 local function makeLabel(parent, text, size)
 	local label = Instance.new("TextLabel")
 	label.BackgroundTransparency = 1
 	label.Text = text
-	label.TextColor3 = Color3.fromRGB(226, 228, 218)
+	label.TextColor3 = TEXT_COLOR
 	label.TextSize = size or 14
 	label.Font = Enum.Font.Gotham
 	label.TextWrapped = true
@@ -116,9 +137,15 @@ local function refreshInventoryAmounts()
 	return true
 end
 
-local function showStatus(message, isError)
+local function showStatus(message, _isError)
+	statusIsInventoryError = false
 	statusLabel.Text = message or ""
-	statusLabel.TextColor3 = isError and Color3.fromRGB(242, 112, 103) or Color3.fromRGB(133, 222, 128)
+	statusLabel.TextColor3 = TEXT_COLOR
+end
+
+local function showInventoryError(message)
+	showStatus(message, true)
+	statusIsInventoryError = true
 end
 
 local function renderPreview()
@@ -129,7 +156,13 @@ local function renderPreview()
 		ingredientLabel.Text = ""
 		resultLabel.Text = ""
 		craftButton.Active = false
-		craftButton.BackgroundColor3 = Color3.fromRGB(65, 68, 62)
+		craftButton.BackgroundColor3 = BLACK
+		craftButton.Text = "FABRIQUER"
+		craftButton:SetAttribute("MissingIngredients", "")
+		if craftButtonStroke then
+			craftButtonStroke.Color = NEUTRAL_STROKE
+			craftButtonStroke.Thickness = 1
+		end
 		return
 	end
 	local unlocked = craftState.UnlockedRecipes[recipe.Id] == true
@@ -185,31 +218,95 @@ local function renderPreview()
 		"MissingIngredients",
 		table.concat(missingIngredients, ", ")
 	)
-	craftButton.BackgroundColor3 = canCraft and Color3.fromRGB(92, 126, 65) or Color3.fromRGB(65, 68, 62)
+	craftButton.BackgroundColor3 = BLACK
+	if craftButtonStroke then
+		craftButtonStroke.Color = canCraft and AVAILABLE_STROKE
+			or NEUTRAL_STROKE
+		craftButtonStroke.Thickness = canCraft and 1.5 or 1
+	end
+end
+
+local function getVisibleRecipes()
+	local visibleRecipes = {}
+	for _, recipe in ipairs(RecipesConfig.GetAll()) do
+		if selectedCategory == "All" or recipe.Category == selectedCategory then
+			table.insert(visibleRecipes, recipe)
+		end
+	end
+	return visibleRecipes
+end
+
+local function updateCategoryStyles()
+	for category, view in pairs(categoryButtons) do
+		local isSelected = category == selectedCategory
+		view.Button.BackgroundColor3 = BLACK
+		view.Stroke.Color = isSelected and SELECTED_STROKE
+			or NEUTRAL_STROKE
+		view.Stroke.Thickness = isSelected and 1.5 or 1
+		view.Stroke.Transparency = isSelected and 0.2 or 0
+	end
 end
 
 local function renderRecipes()
 	clearChildrenOfClass(recipeList, "TextButton")
-	for _, recipe in ipairs(RecipesConfig.GetAll()) do
-		if selectedCategory == "All" or recipe.Category == selectedCategory then
-			local unlocked = craftState.UnlockedRecipes[recipe.Id] == true
-			local button = Instance.new("TextButton")
-			button.Name = recipe.Id
-			button.Size = UDim2.new(1, -8, 0, 44)
-			button.BackgroundColor3 = selectedRecipeId == recipe.Id and Color3.fromRGB(79, 91, 66) or Color3.fromRGB(42, 46, 41)
-			button.Text = (unlocked and "" or "🔒 ") .. recipe.DisplayName
-			button.TextColor3 = unlocked and Color3.fromRGB(228, 229, 220) or Color3.fromRGB(145, 147, 140)
-			button.TextSize = 14
-			button.Font = Enum.Font.GothamBold
-			button.Parent = recipeList
-			corner(button, 6)
-			button.Activated:Connect(function()
-				selectedRecipeId = recipe.Id
-				renderRecipes()
-				renderPreview()
-			end)
+	for _, recipe in ipairs(getVisibleRecipes()) do
+		local unlocked = craftState.UnlockedRecipes[recipe.Id] == true
+		local isSelected = selectedRecipeId == recipe.Id
+		local button = Instance.new("TextButton")
+		button.Name = recipe.Id
+		button.Size = UDim2.new(1, -8, 0, 44)
+		button.BackgroundColor3 = BLACK
+		button.AutoButtonColor = false
+		button.Text = (unlocked and "" or "🔒 ") .. recipe.DisplayName
+		button.TextColor3 = TEXT_COLOR
+		button.TextSize = 14
+		button.Font = Enum.Font.GothamBold
+		button.Parent = recipeList
+		corner(button, 6)
+		createStroke(
+			button,
+			isSelected and SELECTED_STROKE or NEUTRAL_STROKE,
+			isSelected and 1.5 or 1,
+			isSelected and 0.2 or 0
+		)
+		button.Activated:Connect(function()
+			selectedRecipeId = recipe.Id
+			renderRecipes()
+			renderPreview()
+		end)
+	end
+end
+
+local function selectAdjacentRecipe(direction)
+	local visibleRecipes = getVisibleRecipes()
+	local recipeCount = #visibleRecipes
+	if recipeCount == 0 then
+		selectedRecipeId = nil
+		renderRecipes()
+		renderPreview()
+		return
+	end
+
+	local selectedIndex
+	for index, recipe in ipairs(visibleRecipes) do
+		if recipe.Id == selectedRecipeId then
+			selectedIndex = index
+			break
 		end
 	end
+
+	local nextIndex
+	if selectedIndex then
+		nextIndex = ((selectedIndex - 1 + direction) % recipeCount) + 1
+	elseif direction > 0 then
+		nextIndex = 1
+	else
+		nextIndex = recipeCount
+	end
+
+	selectedRecipeId = visibleRecipes[nextIndex].Id
+	renderRecipes()
+	renderPreview()
 end
 
 local function renderQueue()
@@ -219,8 +316,9 @@ local function renderQueue()
 		local button = Instance.new("TextButton")
 		button.Name = tostring(job.JobId)
 		button.Size = UDim2.new(1, -8, 0, 38)
-		button.BackgroundColor3 = Color3.fromRGB(48, 52, 46)
-		button.TextColor3 = Color3.fromRGB(221, 222, 212)
+		button.BackgroundColor3 = BLACK
+		button.AutoButtonColor = false
+		button.TextColor3 = TEXT_COLOR
 		button.TextSize = 12
 		button.Font = Enum.Font.Gotham
 		button:SetAttribute("QueueIndex", index)
@@ -230,6 +328,7 @@ local function renderQueue()
 		button.Text = (recipe and recipe.DisplayName or job.RecipeId) .. " — cliquer pour annuler"
 		button.Parent = queueFrame
 		corner(button, 5)
+		createStroke(button, NEUTRAL_STROKE, 1, 0)
 		button.Activated:Connect(function()
 			cancelRequest:FireServer(job.JobId)
 		end)
@@ -240,7 +339,8 @@ local function refreshState()
 	local success, stateOrError = pcall(function()
 		return getCraftState:InvokeServer()
 	end)
-	if success and type(stateOrError) == "table" then
+	local stateLoaded = success and type(stateOrError) == "table"
+	if stateLoaded then
 		craftState = stateOrError
 	else
 		warn(
@@ -252,37 +352,71 @@ local function refreshState()
 
 	local inventoryLoaded, inventoryError = refreshInventoryAmounts()
 	if not inventoryLoaded then
-		showStatus(inventoryError, true)
+		showInventoryError(inventoryError)
+	elseif stateLoaded then
+		showStatus("", false)
 	end
 	renderRecipes()
 	renderPreview()
 	renderQueue()
 end
 
+local function isWindowVisible(screenName, windowName)
+	local screen = playerGui:FindFirstChild(screenName)
+	if not screen or (screen:IsA("ScreenGui") and not screen.Enabled) then
+		return false
+	end
+	local otherWindow = screen:FindFirstChild(windowName)
+	return otherWindow ~= nil
+		and otherWindow:IsA("GuiObject")
+		and otherWindow.Visible
+end
+
+local function setCraftWindowOpen(shouldOpen)
+	shouldOpen = shouldOpen == true
+	if shouldOpen
+		and (isWindowVisible("InventoryHUD", "InventoryWindow")
+			or isWindowVisible("BuildingHUD", "BuildingCatalog"))
+	then
+		return false
+	end
+
+	window.Visible = shouldOpen
+	if shouldOpen then
+		refreshState()
+	end
+	return true
+end
+
 function CraftController:Init()
+	table.clear(categoryButtons)
 	gui = Instance.new("ScreenGui")
 	gui.Name = "CraftHUD"
 	gui.ResetOnSpawn = false
-	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	gui.Parent = playerGui
 
 	local toggle = Instance.new("TextButton")
 	toggle.Position = UDim2.new(1, -145, 0, 22)
 	toggle.Size = UDim2.fromOffset(125, 36)
-	toggle.BackgroundColor3 = Color3.fromRGB(43, 49, 39)
+	toggle.BackgroundColor3 = BLACK
+	toggle.AutoButtonColor = false
 	toggle.Text = "CRAFT [C]"
-	toggle.TextColor3 = Color3.fromRGB(228, 226, 207)
+	toggle.TextColor3 = TEXT_COLOR
 	toggle.Font = Enum.Font.GothamBold
 	toggle.Parent = gui
 	corner(toggle, 7)
+	createStroke(toggle, NEUTRAL_STROKE, 1, 0)
 
 	window = Instance.new("Frame")
+	window.Name = "CraftWindow"
 	window.AnchorPoint = Vector2.new(0.5, 0.5)
 	window.Position = UDim2.fromScale(0.5, 0.5)
 	window.Size = UDim2.fromOffset(760, 500)
-	window.BackgroundColor3 = Color3.fromRGB(24, 27, 23)
+	window.BackgroundColor3 = BLACK
 	window.Visible = false
 	window.Parent = gui
 	corner(window, 10)
+	createStroke(window, NEUTRAL_STROKE, 1, 0)
 
 	local title = makeLabel(window, "ATELIER DE FABRICATION", 20)
 	title.Position = UDim2.fromOffset(20, 12)
@@ -301,29 +435,59 @@ function CraftController:Init()
 	for _, category in ipairs({ "All", "Tools", "Components", "Consumables", "Equipment" }) do
 		local button = Instance.new("TextButton")
 		button.Size = UDim2.fromOffset(137, 32)
-		button.BackgroundColor3 = Color3.fromRGB(50, 56, 47)
+		button.BackgroundColor3 = BLACK
+		button.AutoButtonColor = false
 		button.Text = categoryNames[category]
-		button.TextColor3 = Color3.fromRGB(220, 221, 210)
+		button.TextColor3 = TEXT_COLOR
 		button.Font = Enum.Font.GothamBold
 		button.TextSize = 12
 		button.Parent = categories
 		corner(button, 5)
+		local buttonStroke = createStroke(
+			button,
+			NEUTRAL_STROKE,
+			1,
+			0
+		)
+		categoryButtons[category] = {
+			Button = button,
+			Stroke = buttonStroke,
+		}
 		button.Activated:Connect(function()
 			selectedCategory = category
+			local visibleRecipes = getVisibleRecipes()
+			local selectionVisible = false
+			for _, recipe in ipairs(visibleRecipes) do
+				if recipe.Id == selectedRecipeId then
+					selectionVisible = true
+					break
+				end
+			end
+			if not selectionVisible then
+				selectedRecipeId = visibleRecipes[1]
+					and visibleRecipes[1].Id
+					or nil
+			end
+			updateCategoryStyles()
 			renderRecipes()
+			renderPreview()
 		end)
 	end
+	updateCategoryStyles()
 
 	recipeList = Instance.new("ScrollingFrame")
 	recipeList.Position = UDim2.fromOffset(18, 94)
 	recipeList.Size = UDim2.fromOffset(270, 350)
-	recipeList.BackgroundColor3 = Color3.fromRGB(31, 34, 30)
+	recipeList.BackgroundColor3 = BLACK
 	recipeList.BorderSizePixel = 0
 	recipeList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	recipeList.CanvasSize = UDim2.new()
 	recipeList.ScrollBarThickness = 5
+	recipeList.ScrollBarImageColor3 = SELECTED_STROKE
+	recipeList.ScrollBarImageTransparency = 0.35
 	recipeList.Parent = window
 	corner(recipeList, 7)
+	createStroke(recipeList, NEUTRAL_STROKE, 1, 0)
 	local recipeLayout = Instance.new("UIListLayout")
 	recipeLayout.Padding = UDim.new(0, 6)
 	recipeLayout.Parent = recipeList
@@ -346,12 +510,20 @@ function CraftController:Init()
 	craftButton.Position = UDim2.fromOffset(310, 296)
 	craftButton.Size = UDim2.fromOffset(425, 42)
 	craftButton.Text = "FABRIQUER"
-	craftButton.TextColor3 = Color3.fromRGB(239, 239, 226)
+	craftButton.BackgroundColor3 = BLACK
+	craftButton.AutoButtonColor = false
+	craftButton.TextColor3 = TEXT_COLOR
 	craftButton.TextWrapped = true
 	craftButton.TextSize = 12
 	craftButton.Font = Enum.Font.GothamBold
 	craftButton.Parent = window
 	corner(craftButton, 7)
+	craftButtonStroke = createStroke(
+		craftButton,
+		NEUTRAL_STROKE,
+		1,
+		0
+	)
 	craftButton.Activated:Connect(function()
 		if not selectedRecipeId then
 			showStatus("Sélectionne d'abord une recette.", true)
@@ -398,10 +570,7 @@ function CraftController:Init()
 	statusLabel.TextXAlignment = Enum.TextXAlignment.Center
 
 	toggle.Activated:Connect(function()
-		window.Visible = not window.Visible
-		if window.Visible then
-			refreshState()
-		end
+		setCraftWindowOpen(not window.Visible)
 	end)
 	print("[CraftController] Initialisé")
 end
@@ -409,11 +578,17 @@ end
 function CraftController:Start()
 	inventoryUpdated.OnClientEvent:Connect(function(inventory)
 		if window.Visible then
-			if not applyInventoryAmounts(inventory) then
+			local inventoryLoaded = applyInventoryAmounts(inventory)
+			if not inventoryLoaded then
 				local loaded, loadError = refreshInventoryAmounts()
 				if not loaded then
-					showStatus(loadError, true)
+					showInventoryError(loadError)
+				else
+					inventoryLoaded = true
 				end
+			end
+			if inventoryLoaded and statusIsInventoryError then
+				showStatus("", false)
 			end
 			renderRecipes()
 			renderPreview()
@@ -425,22 +600,44 @@ function CraftController:Start()
 		end
 		local loaded, loadError = refreshInventoryAmounts()
 		if not loaded then
-			showStatus(loadError, true)
+			showInventoryError(loadError)
+		elseif statusIsInventoryError then
+			showStatus("", false)
 		end
 		renderRecipes()
 		renderPreview()
 		renderQueue()
-		showStatus(message, eventName == "Error")
+		if message ~= nil then
+			showStatus(message, eventName == "Error")
+		end
 	end)
 	ContextActionService:BindAction("VOIDFALL_ToggleCraft", function(_, inputState)
 		if inputState == Enum.UserInputState.Begin then
-			window.Visible = not window.Visible
-			if window.Visible then
-				refreshState()
-			end
+			setCraftWindowOpen(not window.Visible)
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, Enum.KeyCode.C)
+	ContextActionService:UnbindAction(CRAFT_WHEEL_ACTION)
+	ContextActionService:BindActionAtPriority(
+		CRAFT_WHEEL_ACTION,
+		function(_, inputState, inputObject)
+			if not window.Visible then
+				return Enum.ContextActionResult.Pass
+			end
+			if inputState == Enum.UserInputState.Change then
+				local wheelDelta = inputObject.Position.Z
+				if wheelDelta > 0 then
+					selectAdjacentRecipe(1)
+				elseif wheelDelta < 0 then
+					selectAdjacentRecipe(-1)
+				end
+			end
+			return Enum.ContextActionResult.Sink
+		end,
+		false,
+		Enum.ContextActionPriority.High.Value,
+		Enum.UserInputType.MouseWheel
+	)
 	RunService.RenderStepped:Connect(function()
 		for _, button in ipairs(queueFrame:GetChildren()) do
 			if button:IsA("TextButton") and button:GetAttribute("QueueIndex") == 1 then

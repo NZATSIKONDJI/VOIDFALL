@@ -26,6 +26,11 @@
       "ItemModels": {
         "$className": "Folder",
         "$ignoreUnknownInstances": true
+      },
+
+      "BuildingModels": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true
       }
     },
 

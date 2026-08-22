@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 
 local ResourceController = {}
+local HUD_TEXT_COLOR = Color3.fromRGB(255, 255, 255)
 
 local feedbackRemote = ReplicatedStorage
 	:WaitForChild("Network")
@@ -23,11 +24,11 @@ local rarityColors = {
 	Legendary = Color3.fromRGB(255, 184, 62),
 }
 
-local function showMessage(message, color)
+local function showMessage(message, _color)
 	messageToken += 1
 	local token = messageToken
 	messageLabel.Text = message
-	messageLabel.TextColor3 = color
+	messageLabel.TextColor3 = HUD_TEXT_COLOR
 	messageLabel.Visible = true
 	messageLabel.TextTransparency = 0
 
@@ -163,7 +164,7 @@ function ResourceController:Init()
 	messageLabel.Size = UDim2.fromOffset(520, 46)
 	messageLabel.BackgroundColor3 = Color3.fromRGB(18, 21, 18)
 	messageLabel.BackgroundTransparency = 0.2
-	messageLabel.TextColor3 = Color3.fromRGB(235, 235, 225)
+	messageLabel.TextColor3 = HUD_TEXT_COLOR
 	messageLabel.TextSize = 17
 	messageLabel.Font = Enum.Font.GothamBold
 	messageLabel.Visible = false

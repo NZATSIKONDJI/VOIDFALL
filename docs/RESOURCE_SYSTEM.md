@@ -25,3 +25,7 @@ Renseigne les champs suivants avec un nombre ou une chaîne `rbxassetid://...` :
 - `BreakSoundId` : son joué à la destruction.
 
 Sans ID, la récolte reste fonctionnelle et utilise uniquement les effets visuels procéduraux.
+
+`GroundIron` donne directement du fer utilisable (`ScrapMetal`). Un gisement
+`IronOre` donne du minerai brut, transformable avec la recette de fabrication
+`IronOreToScrapMetal` selon un ratio de 1 pour 1.

@@ -23,7 +23,7 @@ function PlayerService:CreatePlayerData(player)
 		MaxStamina = 100,
 
 		Inventory = {
-			SchemaVersion = 3,
+			SchemaVersion = 5,
 			MaxSlots = 10,
 			BaseSlots = 10,
 			BackpackSlots = 15,
@@ -33,16 +33,15 @@ function PlayerService:CreatePlayerData(player)
 			SelectedSlot = 1,
 
 			Slots = {
-				[1] = { ItemId = "ScrapMetal", Quantity = 10 },
-				[2] = { ItemId = "IronOre", Quantity = 10 },
-				[3] = { ItemId = "Axe", Quantity = 10 },
-				[4] = { ItemId = "Hammer", Quantity = 10 },
-				[5] = { ItemId = "Rope", Quantity = 10 },
-				[6] = { ItemId = "Bandage", Quantity = 10 },
-				[7] = { ItemId = "WaterBottle", Quantity = 10 },
-				[8] = { ItemId = "Wood", Quantity = 10 },
-				[9] = { ItemId = "CookedMeat", Quantity = 10 },
-				[10] = { ItemId = "Fiber", Quantity = 10 },
+				[1] = { ItemId = "Axe", Quantity = 1 },
+				[2] = { ItemId = "Pickaxe", Quantity = 1 },
+				[3] = { ItemId = "Knife", Quantity = 1 },
+				[4] = { ItemId = "Hammer", Quantity = 1 },
+				[5] = { ItemId = "Stone", Quantity = 50 },
+				[6] = { ItemId = "Bandage", Quantity = 5 },
+				[7] = { ItemId = "WaterBottle", Quantity = 5 },
+				[8] = { ItemId = "Wood", Quantity = 50 },
+				[9] = { ItemId = "Fiber", Quantity = 50 },
 				
 			},
 		},
@@ -86,10 +85,6 @@ end
 function PlayerService:Start()
 	Players.PlayerAdded:Connect(function(player)
 		self:CreatePlayerData(player)
-	end)
-
-	Players.PlayerRemoving:Connect(function(player)
-		self:RemovePlayerData(player)
 	end)
 
 	for _, player in ipairs(Players:GetPlayers()) do

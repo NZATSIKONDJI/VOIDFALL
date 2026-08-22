@@ -4,6 +4,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PlayerService = require(
 	script.Parent:WaitForChild("PlayerService")
 )
+local SaveService = require(
+	script.Parent:WaitForChild("SaveService")
+)
 
 local ConfigFolder = ReplicatedStorage
 	:WaitForChild("Shared")
@@ -19,7 +22,37 @@ local BASE_SLOT_COUNT = 10
 local BACKPACK_SLOT_COUNT = 15
 local TOTAL_SLOT_COUNT = BASE_SLOT_COUNT + BACKPACK_SLOT_COUNT
 local DEFAULT_HOTBAR_SLOTS = 6
+local INVENTORY_SCHEMA_VERSION = 5
 local REQUEST_COOLDOWN = 0.08
+
+-- Kit utilisé pendant les premiers tests persistants du Sprint 5. La migration
+-- ne s'applique que si les 25 slots correspondent exactement, afin de ne jamais
+-- remplacer les ressources réellement gagnées par un joueur.
+local LEGACY_STARTER_SLOTS = {
+	[1] = { ItemId = "Axe", Quantity = 1 },
+	[2] = { ItemId = "Pickaxe", Quantity = 1 },
+	[3] = { ItemId = "Knife", Quantity = 1 },
+	[4] = { ItemId = "Hammer", Quantity = 1 },
+	[5] = { ItemId = "Rope", Quantity = 2 },
+	[6] = { ItemId = "Bandage", Quantity = 5 },
+	[7] = { ItemId = "WaterBottle", Quantity = 5 },
+	[8] = { ItemId = "Wood", Quantity = 12 },
+	[9] = { ItemId = "Fiber", Quantity = 8 },
+}
+
+-- Kit exact produit par la première migration vers le schéma 4. Il est reconnu
+-- séparément pour appliquer uniquement le passage Pierre x2 -> Pierre x20.
+local INTERMEDIATE_STARTER_SLOTS = {
+	[1] = { ItemId = "Axe", Quantity = 1 },
+	[2] = { ItemId = "Pickaxe", Quantity = 1 },
+	[3] = { ItemId = "Knife", Quantity = 1 },
+	[4] = { ItemId = "Hammer", Quantity = 1 },
+	[5] = { ItemId = "Stone", Quantity = 2 },
+	[6] = { ItemId = "Bandage", Quantity = 5 },
+	[7] = { ItemId = "WaterBottle", Quantity = 5 },
+	[8] = { ItemId = "Wood", Quantity = 20 },
+	[9] = { ItemId = "Fiber", Quantity = 20 },
+}
 
 local getInventoryRemote
 local inventoryUpdatedRemote
@@ -69,7 +102,7 @@ end
 
 local function createDefaultInventory()
 	return {
-		SchemaVersion = 3,
+		SchemaVersion = INVENTORY_SCHEMA_VERSION,
 		MaxSlots = BASE_SLOT_COUNT,
 		BaseSlots = BASE_SLOT_COUNT,
 		BackpackSlots = BACKPACK_SLOT_COUNT,
@@ -81,6 +114,237 @@ local function createDefaultInventory()
 		Slots = {},
 		RecoveryItems = {},
 	}
+end
+
+local function matchesStarterInventory(inventory, expectedSlots)
+	if inventory.BackpackEquipped == true or inventory.HasBackpack == true then
+		return false
+	end
+	if next(inventory.RecoveryItems or {}) ~= nil then
+		return false
+	end
+
+	for slotIndex = 1, TOTAL_SLOT_COUNT do
+		local actual = inventory.Slots[slotIndex]
+		local expected = expectedSlots[slotIndex]
+		if expected then
+			if type(actual) ~= "table"
+				or actual.ItemId ~= expected.ItemId
+				or actual.Quantity ~= expected.Quantity
+			then
+				return false
+			end
+		elseif actual ~= nil then
+			return false
+		end
+	end
+
+	return true
+end
+
+local function migrateLegacyStarterInventory(inventory)
+	local matchesLegacy = matchesStarterInventory(
+		inventory,
+		LEGACY_STARTER_SLOTS
+	)
+	local matchesIntermediate = matchesStarterInventory(
+		inventory,
+		INTERMEDIATE_STARTER_SLOTS
+	)
+	if not matchesLegacy and not matchesIntermediate then
+		return false
+	end
+
+	inventory.Slots[5] = { ItemId = "Stone", Quantity = 20 }
+	inventory.Slots[8] = { ItemId = "Wood", Quantity = 20 }
+	inventory.Slots[9] = { ItemId = "Fiber", Quantity = 20 }
+	return true
+end
+
+local function sanitizeSavedInteger(value, defaultValue, minimum, maximum)
+	value = tonumber(value)
+	if type(value) ~= "number"
+		or value ~= value
+		or math.abs(value) > 1000000
+	then
+		return defaultValue
+	end
+	return math.clamp(math.floor(value), minimum, maximum)
+end
+
+local function canMutateInventory(player)
+	return SaveService:IsPlayerLoaded(player)
+end
+
+local function waitForPlayerData(player)
+	for _ = 1, 100 do
+		local playerData = PlayerService:GetPlayerData(player)
+		if playerData then
+			return playerData
+		end
+		if not player.Parent then
+			break
+		end
+		task.wait(0.05)
+	end
+	error("Données joueur indisponibles pour " .. player.Name)
+end
+
+local function deserializeInventory(savedInventory)
+	if type(savedInventory) ~= "table" then
+		return nil
+	end
+
+	local rawSchemaVersion = tonumber(savedInventory.SchemaVersion)
+	if savedInventory.SchemaVersion ~= nil
+		and (not rawSchemaVersion
+			or rawSchemaVersion ~= rawSchemaVersion
+			or rawSchemaVersion ~= math.floor(rawSchemaVersion))
+	then
+		error("Version d'inventaire sauvegardée invalide.")
+	end
+	if rawSchemaVersion and rawSchemaVersion > INVENTORY_SCHEMA_VERSION then
+		error(
+			string.format(
+				"Version d'inventaire non prise en charge : %s (serveur : %d)",
+				tostring(rawSchemaVersion),
+				INVENTORY_SCHEMA_VERSION
+			)
+		)
+	end
+	local savedSchemaVersion = sanitizeSavedInteger(
+		savedInventory.SchemaVersion,
+		1,
+		1,
+		INVENTORY_SCHEMA_VERSION
+	)
+	local inventory = createDefaultInventory()
+	inventory.BackpackEquipped = savedInventory.BackpackEquipped == true
+	inventory.HotbarSlots = sanitizeSavedInteger(
+		savedInventory.HotbarSlots,
+		DEFAULT_HOTBAR_SLOTS,
+		1,
+		DEFAULT_HOTBAR_SLOTS
+	)
+	inventory.SelectedSlot = sanitizeSavedInteger(
+		savedInventory.SelectedSlot,
+		1,
+		1,
+		inventory.HotbarSlots
+	)
+
+	if savedInventory.Slots == nil then
+		error("Inventaire sauvegardé invalide : tableau Slots absent.")
+	elseif type(savedInventory.Slots) ~= "table" then
+		error("Inventaire sauvegardé invalide : tableau Slots illisible.")
+	end
+	if savedInventory.RecoveryItems ~= nil
+		and type(savedInventory.RecoveryItems) ~= "table"
+	then
+		error("Inventaire sauvegardé invalide : récupération illisible.")
+	end
+
+	local savedSlots = savedInventory.Slots
+	local hadRejectedData = false
+	local occupiedSlotKeys = {}
+	for rawSlotIndex, slotData in pairs(savedSlots) do
+		local keyType = type(rawSlotIndex)
+		local numericSlotIndex = (keyType == "number" or keyType == "string")
+			and tonumber(rawSlotIndex)
+			or nil
+		local validSlotKey = numericSlotIndex ~= nil
+			and numericSlotIndex == math.floor(numericSlotIndex)
+			and numericSlotIndex >= 1
+			and numericSlotIndex <= TOTAL_SLOT_COUNT
+		if keyType == "string" and validSlotKey
+			and rawSlotIndex ~= tostring(numericSlotIndex)
+		then
+			validSlotKey = false
+		end
+
+		local containsItemData = slotData ~= nil and slotData ~= false
+		if not validSlotKey and containsItemData then
+			hadRejectedData = true
+		elseif validSlotKey and containsItemData then
+			if occupiedSlotKeys[numericSlotIndex] then
+				hadRejectedData = true
+			else
+				occupiedSlotKeys[numericSlotIndex] = true
+			end
+		end
+	end
+	for slotIndex = 1, TOTAL_SLOT_COUNT do
+		local slotData = savedSlots[slotIndex] or savedSlots[tostring(slotIndex)]
+		if type(slotData) == "table" and ItemsConfig.IsValidItem(slotData.ItemId) then
+			local quantity = sanitizeSavedInteger(slotData.Quantity, 0, 0, 1000000)
+			if quantity > 0 then
+				local maxStack = getMaxStack(slotData.ItemId)
+				inventory.Slots[slotIndex] = {
+					ItemId = slotData.ItemId,
+					Quantity = math.min(quantity, maxStack),
+				}
+				local overflow = quantity - maxStack
+				if overflow > 0 then
+					inventory.RecoveryItems[slotData.ItemId] =
+						(inventory.RecoveryItems[slotData.ItemId] or 0) + overflow
+				end
+			else
+				hadRejectedData = true
+			end
+		elseif slotData ~= nil and slotData ~= false then
+			hadRejectedData = true
+		end
+	end
+
+	local savedRecoveryItems = type(savedInventory.RecoveryItems) == "table"
+		and savedInventory.RecoveryItems
+		or {}
+	for itemId, amount in pairs(savedRecoveryItems) do
+		if ItemsConfig.IsValidItem(itemId) then
+			local validAmount = sanitizeSavedInteger(amount, 0, 0, 1000000)
+			if validAmount > 0 then
+				inventory.RecoveryItems[itemId] =
+					(inventory.RecoveryItems[itemId] or 0) + validAmount
+			else
+				hadRejectedData = true
+			end
+		else
+			hadRejectedData = true
+		end
+	end
+	if hadRejectedData then
+		error("Inventaire sauvegardé invalide : migration arrêtée pour protéger les objets.")
+	end
+
+	if savedSchemaVersion < INVENTORY_SCHEMA_VERSION then
+		migrateLegacyStarterInventory(inventory)
+	end
+	inventory.SchemaVersion = INVENTORY_SCHEMA_VERSION
+
+	return inventory
+end
+
+local function serializeInventory(inventory)
+	local serialized = {
+		SchemaVersion = INVENTORY_SCHEMA_VERSION,
+		BackpackEquipped = inventory.BackpackEquipped == true,
+		HotbarSlots = inventory.HotbarSlots,
+		SelectedSlot = inventory.SelectedSlot,
+		Slots = {},
+		RecoveryItems = {},
+	}
+
+	for slotIndex = 1, TOTAL_SLOT_COUNT do
+		local slotData = inventory.Slots[slotIndex]
+		serialized.Slots[slotIndex] = slotData and {
+			ItemId = slotData.ItemId,
+			Quantity = slotData.Quantity,
+		} or false
+	end
+	for itemId, amount in pairs(inventory.RecoveryItems or {}) do
+		serialized.RecoveryItems[itemId] = amount
+	end
+	return serialized
 end
 
 local function findBackpackSlot(inventory)
@@ -368,7 +632,7 @@ local function migrateOldInventory(oldInventory)
 	if newInventory.Slots[BASE_SLOT_COUNT + 1] ~= nil then
 		newInventory.BackpackEquipped = true
 	end
-	newInventory.SchemaVersion = 3
+	newInventory.SchemaVersion = INVENTORY_SCHEMA_VERSION
 	normalizeBackpackState(newInventory)
 
 	return newInventory
@@ -418,8 +682,10 @@ function InventoryService:EnsureInventory(player)
 				break
 			end
 		end
-
-		inventory.SchemaVersion = 3
+	end
+	if schemaVersion < INVENTORY_SCHEMA_VERSION then
+		migrateLegacyStarterInventory(inventory)
+		inventory.SchemaVersion = INVENTORY_SCHEMA_VERSION
 	end
 
 	local removedDuplicateBackpacks = normalizeBackpackState(inventory)
@@ -486,6 +752,9 @@ function InventoryService:GetItemAmount(player, itemId)
 end
 
 function InventoryService:HasItem(player, itemId, amount)
+	if not canMutateInventory(player) then
+		return false
+	end
 	amount = amount or 1
 
 	if not isPositiveInteger(amount) then
@@ -496,6 +765,9 @@ function InventoryService:HasItem(player, itemId, amount)
 end
 
 function InventoryService:CanAddItem(player, itemId, amount)
+	if not canMutateInventory(player) then
+		return false
+	end
 	amount = amount or 1
 	if not ItemsConfig.IsValidItem(itemId) or not isPositiveInteger(amount) then
 		return false
@@ -527,6 +799,9 @@ function InventoryService:CanAddItem(player, itemId, amount)
 end
 
 function InventoryService:AddItem(player, itemId, amount)
+	if not canMutateInventory(player) then
+		return false
+	end
 	amount = amount or 1
 
 	if not ItemsConfig.IsValidItem(itemId) then
@@ -575,6 +850,9 @@ function InventoryService:AddItem(player, itemId, amount)
 end
 
 function InventoryService:RestoreItem(player, itemId, amount)
+	if not canMutateInventory(player) then
+		return false
+	end
 	amount = amount or 1
 
 	if not ItemsConfig.IsValidItem(itemId)
@@ -611,7 +889,34 @@ function InventoryService:RestoreItem(player, itemId, amount)
 	return remaining == 0
 end
 
+function InventoryService:StoreRecoveryItem(player, itemId, amount)
+	if not canMutateInventory(player)
+		or itemId == "Backpack"
+		or not ItemsConfig.IsValidItem(itemId)
+		or not isPositiveInteger(amount)
+	then
+		return false
+	end
+
+	local inventory = self:EnsureInventory(player)
+	if not inventory then
+		return false
+	end
+	inventory.RecoveryItems = inventory.RecoveryItems or {}
+	local currentAmount = tonumber(inventory.RecoveryItems[itemId]) or 0
+	if currentAmount + amount > 1000000 then
+		return false
+	end
+
+	inventory.RecoveryItems[itemId] = currentAmount + amount
+	self:SyncInventory(player)
+	return true
+end
+
 function InventoryService:RemoveItem(player, itemId, amount)
+	if not canMutateInventory(player) then
+		return false
+	end
 	amount = amount or 1
 
 	if not isPositiveInteger(amount) then
@@ -675,6 +980,9 @@ function InventoryService:RemoveItem(player, itemId, amount)
 end
 
 function InventoryService:EquipBackpack(player, slotIndex)
+	if not canMutateInventory(player) then
+		return false, "Inventaire encore en cours de chargement."
+	end
 	local inventory = self:EnsureInventory(player)
 	if not inventory then
 		return false, "Inventaire indisponible."
@@ -707,6 +1015,9 @@ function InventoryService:EquipBackpack(player, slotIndex)
 end
 
 function InventoryService:UnequipBackpack(player)
+	if not canMutateInventory(player) then
+		return false, "Inventaire encore en cours de chargement."
+	end
 	local inventory = self:EnsureInventory(player)
 	if not inventory then
 		return false, "Inventaire indisponible."
@@ -741,6 +1052,9 @@ function InventoryService:SetBackpackEquipped(player, shouldEquip, slotIndex)
 end
 
 function InventoryService:GetSlot(player, slotIndex)
+	if not canMutateInventory(player) then
+		return nil
+	end
 	local inventory = self:EnsureInventory(player)
 
 	if not inventory then
@@ -759,6 +1073,9 @@ function InventoryService:RemoveFromSlot(
 	slotIndex,
 	amount
 )
+	if not canMutateInventory(player) then
+		return false
+	end
 	amount = amount or 1
 
 	local inventory = self:EnsureInventory(player)
@@ -803,6 +1120,9 @@ function InventoryService:MoveItem(
 	fromSlotIndex,
 	toSlotIndex
 )
+	if not canMutateInventory(player) then
+		return false
+	end
 	local inventory = self:EnsureInventory(player)
 
 	if not inventory then
@@ -893,6 +1213,9 @@ function InventoryService:SplitStack(
 	toSlotIndex,
 	amount
 )
+	if not canMutateInventory(player) then
+		return false
+	end
 	local inventory = self:EnsureInventory(player)
 
 	if not inventory then
@@ -965,6 +1288,9 @@ function InventoryService:SplitStack(
 end
 
 function InventoryService:SetSelectedSlot(player, slotIndex)
+	if not canMutateInventory(player) then
+		return false
+	end
 	local inventory = self:EnsureInventory(player)
 
 	if not inventory then
@@ -1084,6 +1410,8 @@ function InventoryService:SyncInventory(player)
 			self:GetClientInventory(player)
 		)
 	end
+
+	SaveService:MarkDirty(player, "Inventory")
 end
 
 function InventoryService:InitializePlayer(player)
@@ -1096,7 +1424,7 @@ function InventoryService:InitializePlayer(player)
 			local playerData =
 				PlayerService:GetPlayerData(player)
 
-			if playerData then
+			if playerData and SaveService:IsPlayerLoaded(player) then
 				self:EnsureInventory(player)
 				self:SyncInventory(player)
 
@@ -1151,11 +1479,36 @@ function InventoryService:Init()
 		"SetBackpackEquipped"
 	)
 
+	SaveService:RegisterSection("Inventory", {
+		Load = function(player, savedInventory)
+			local playerData = waitForPlayerData(player)
+			local loadedInventory = deserializeInventory(savedInventory)
+			if loadedInventory then
+				playerData.Inventory = loadedInventory
+			end
+			self:EnsureInventory(player)
+			self:SyncInventory(player)
+		end,
+		Save = function(player)
+			local inventory = self:EnsureInventory(player)
+			if not inventory then
+				error("Inventaire indisponible pour " .. player.Name)
+			end
+			return serializeInventory(inventory)
+		end,
+		Unload = function(player)
+			PlayerService:RemovePlayerData(player)
+		end,
+	})
+
 	print("[InventoryService] Initialisé")
 end
 
 function InventoryService:Start()
 	getInventoryRemote.OnServerInvoke = function(player)
+		if not SaveService:IsPlayerLoaded(player) then
+			return nil
+		end
 		return self:GetClientInventory(player)
 	end
 

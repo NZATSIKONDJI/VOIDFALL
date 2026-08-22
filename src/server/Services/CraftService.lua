@@ -1,22 +1,31 @@
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local InventoryService = require(script.Parent.InventoryService)
 local PlayerService = require(script.Parent.PlayerService)
+local SaveService = require(script.Parent.SaveService)
+local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local RecipesConfig = require(
-	ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("RecipesConfig")
+	ConfigFolder:WaitForChild("RecipesConfig")
+)
+local ItemsConfig = require(
+	ConfigFolder:WaitForChild("ItemsConfig")
 )
 
 local CraftService = {}
 
 local MAX_QUEUE_SIZE = 5
+local MAX_PENDING_REFUND_AMOUNT = 1000000
+local SECTION_NAME = "Crafting"
+local SCHEMA_VERSION = 1
 local requestRemote
 local cancelRemote
 local updatedRemote
 local getStateRemote
 local queues = {}
 local processingJobs = {}
+local pendingRefunds = {}
+local pendingRefundWorkers = {}
 local nextJobId = 0
 
 local function getOrCreate(parent, className, name)
@@ -78,6 +87,146 @@ local function sync(player, eventName, message)
 	updatedRemote:FireClient(player, serializeState(player), eventName, message)
 end
 
+local function isPositiveInteger(value)
+	return type(value) == "number"
+		and value == value
+		and value > 0
+		and value == math.floor(value)
+end
+
+local function addRefundItems(target, refundItems)
+	if type(refundItems) ~= "table" then
+		return false
+	end
+
+	local additions = {}
+	for itemId, amount in pairs(refundItems) do
+		if type(itemId) ~= "string"
+			or itemId == "Backpack"
+			or not ItemsConfig.IsValidItem(itemId)
+			or not isPositiveInteger(amount)
+		then
+			return false
+		end
+
+		local total = (tonumber(target[itemId]) or 0) + amount
+		if not isPositiveInteger(total) or total > MAX_PENDING_REFUND_AMOUNT then
+			return false
+		end
+		additions[itemId] = total
+	end
+
+	for itemId, total in pairs(additions) do
+		target[itemId] = total
+	end
+	return true
+end
+
+local function deserializePendingRefunds(savedData)
+	if savedData == nil then
+		return {}
+	end
+	if type(savedData) ~= "table" then
+		error("Section Crafting sauvegardée invalide.")
+	end
+
+	local schemaVersion = tonumber(savedData.SchemaVersion)
+	if not schemaVersion
+		or schemaVersion ~= math.floor(schemaVersion)
+		or schemaVersion ~= SCHEMA_VERSION
+	then
+		error(
+			string.format(
+				"Version Crafting non prise en charge : %s",
+				tostring(savedData.SchemaVersion)
+			)
+		)
+	end
+	if type(savedData.PendingRefunds) ~= "table" then
+		error("Remboursements Crafting sauvegardés invalides.")
+	end
+
+	local validatedRefunds = {}
+	if not addRefundItems(validatedRefunds, savedData.PendingRefunds) then
+		error("Objet de remboursement Crafting invalide.")
+	end
+	return validatedRefunds
+end
+
+local function serializePendingRefunds(player)
+	local refundSnapshot = {}
+	if not addRefundItems(refundSnapshot, pendingRefunds[player] or {}) then
+		error("Remboursements Crafting en mémoire invalides.")
+	end
+
+	for _, job in ipairs(queues[player] or {}) do
+		if not addRefundItems(refundSnapshot, job.RefundItems) then
+			error("Journal de remboursement d'un craft invalide.")
+		end
+	end
+
+	return {
+		SchemaVersion = SCHEMA_VERSION,
+		PendingRefunds = refundSnapshot,
+	}
+end
+
+local function startPendingRefundWorker(player)
+	if pendingRefundWorkers[player] then
+		return
+	end
+	pendingRefundWorkers[player] = true
+
+	task.spawn(function()
+		while player.Parent do
+			if not SaveService:IsPlayerLoaded(player) then
+				if SaveService:GetPlayerLoadState(player) == "Failed" then
+					break
+				end
+				task.wait(0.1)
+				continue
+			end
+
+			local refunds = pendingRefunds[player]
+			if type(refunds) ~= "table" or next(refunds) == nil then
+				break
+			end
+
+			local madeProgress = false
+			for itemId, amount in pairs(refunds) do
+				if InventoryService:StoreRecoveryItem(player, itemId, amount) then
+					refunds[itemId] = nil
+					madeProgress = true
+				end
+			end
+
+			if madeProgress then
+				SaveService:MarkDirty(player, SECTION_NAME)
+			else
+				task.wait(2)
+			end
+		end
+
+		pendingRefundWorkers[player] = nil
+	end)
+end
+
+local function preserveRefundItems(player, refundItems)
+	local refunds = pendingRefunds[player]
+	if type(refunds) ~= "table" then
+		refunds = {}
+		pendingRefunds[player] = refunds
+	end
+	if not addRefundItems(refunds, refundItems) then
+		warn("[CraftService] Journal de remboursement invalide pour", player.Name)
+		return false
+	end
+
+	SaveService:MarkDirty(player, SECTION_NAME)
+	startPendingRefundWorker(player)
+	return true
+end
+
 local function hasIngredients(player, recipe, quantity)
 	for itemId, amount in pairs(recipe.Ingredients) do
 		if not InventoryService:HasItem(player, itemId, amount * quantity) then
@@ -118,24 +267,11 @@ local function removeIngredients(player, recipe, quantity)
 		end
 	end
 
-	return true
+	return true, removedIngredients
 end
 
-local function refundIngredients(player, recipe, quantity)
-	local fullyRefunded = true
-
-	for itemId, amount in pairs(recipe.Ingredients) do
-		if not InventoryService:RestoreItem(player, itemId, amount * quantity) then
-			fullyRefunded = false
-			warn(
-				"[CraftService] Remboursement incomplet pour",
-				player.Name,
-				itemId
-			)
-		end
-	end
-
-	return fullyRefunded
+local function refundRemovedItems(player, refundItems)
+	return preserveRefundItems(player, refundItems)
 end
 
 local function findJobIndex(queue, jobId)
@@ -159,6 +295,11 @@ function CraftService:StartNextJob(player)
 	sync(player, "Started", nil)
 
 	task.delay(job.Duration, function()
+		-- Pendant PlayerRemoving, SaveService sérialise encore la file comme
+		-- remboursement. Ne pas la consommer après le verrouillage du profil.
+		if not SaveService:IsPlayerLoaded(player) then
+			return
+		end
 		if processingJobs[player] ~= job.JobId then
 			return
 		end
@@ -169,18 +310,34 @@ function CraftService:StartNextJob(player)
 		end
 
 		table.remove(queue, 1)
+		SaveService:MarkDirty(player, SECTION_NAME)
 		local recipe = RecipesConfig.Get(job.RecipeId)
 		local resultAmount = recipe.Result.Quantity * job.Quantity
 		local hasSpace = InventoryService:CanAddItem(player, recipe.Result.ItemId, resultAmount)
 		if not hasSpace then
-			local fullyRefunded = refundIngredients(player, recipe, job.Quantity)
-			sync(
-				player,
-				"Error",
-				fullyRefunded
-					and "Inventaire plein : fabrication remboursée."
-					or "Inventaire plein : remboursement incomplet."
-			)
+			local storedForRecovery = recipe.StoreResultWhenFull == true
+				and InventoryService:StoreRecoveryItem(
+					player,
+					recipe.Result.ItemId,
+					resultAmount
+				)
+			if storedForRecovery then
+				sync(
+					player,
+					"Completed",
+					recipe.DisplayName
+						.. " fabriqué. Le résultat rejoindra un slot dès qu'une place sera libre."
+				)
+			else
+				local fullyRefunded = refundRemovedItems(player, job.RefundItems)
+				sync(
+					player,
+					"Error",
+					fullyRefunded
+						and "Inventaire plein : fabrication remboursée."
+						or "Inventaire plein : remboursement incomplet."
+				)
+			end
 		else
 			local resultAmountBefore = InventoryService:GetItemAmount(
 				player,
@@ -222,10 +379,9 @@ function CraftService:StartNextJob(player)
 					"ajouté =",
 					addedAmount
 				)
-				local fullyRefunded = refundIngredients(
+				local fullyRefunded = refundRemovedItems(
 					player,
-					recipe,
-					job.Quantity
+					job.RefundItems
 				)
 				sync(
 					player,
@@ -276,7 +432,7 @@ function CraftService:RequestCraft(player, recipeId, quantity)
 		return false, "Ressource manquante : " .. tostring(missingItem)
 	end
 
-	local ingredientsRemoved, failedItem = removeIngredients(
+	local ingredientsRemoved, removedItemsOrFailedItem = removeIngredients(
 		player,
 		recipe,
 		quantity
@@ -284,7 +440,7 @@ function CraftService:RequestCraft(player, recipeId, quantity)
 	if not ingredientsRemoved then
 		return false,
 			"Impossible de retirer la ressource : "
-			.. tostring(failedItem)
+			.. tostring(removedItemsOrFailedItem)
 	end
 	nextJobId += 1
 	local job = {
@@ -293,8 +449,10 @@ function CraftService:RequestCraft(player, recipeId, quantity)
 		Quantity = quantity,
 		Duration = math.max(0, (tonumber(recipe.Duration) or 0) * quantity),
 		StartedAt = nil,
+		RefundItems = removedItemsOrFailedItem,
 	}
 	table.insert(queue, job)
+	SaveService:MarkDirty(player, SECTION_NAME)
 	self:StartNextJob(player)
 	sync(player, "Queued", recipe.DisplayName .. " ajouté à la file.")
 	print(
@@ -320,7 +478,8 @@ function CraftService:CancelCraft(player, jobId)
 	if processingJobs[player] == job.JobId then
 		processingJobs[player] = nil
 	end
-	local fullyRefunded = refundIngredients(player, recipe, job.Quantity)
+	SaveService:MarkDirty(player, SECTION_NAME)
+	local fullyRefunded = refundRemovedItems(player, job.RefundItems)
 	sync(
 		player,
 		fullyRefunded and "Cancelled" or "Error",
@@ -351,6 +510,25 @@ function CraftService:Init()
 	cancelRemote = getOrCreate(network, "RemoteEvent", "CancelCraftRequest")
 	updatedRemote = getOrCreate(network, "RemoteEvent", "CraftUpdated")
 	getStateRemote = getOrCreate(network, "RemoteFunction", "GetCraftState")
+	SaveService:RegisterSection(SECTION_NAME, {
+		Load = function(player, savedCrafting)
+			queues[player] = {}
+			processingJobs[player] = nil
+			pendingRefunds[player] = deserializePendingRefunds(savedCrafting)
+			if next(pendingRefunds[player]) ~= nil then
+				startPendingRefundWorker(player)
+			end
+		end,
+		Save = function(player)
+			return serializePendingRefunds(player)
+		end,
+		Unload = function(player)
+			processingJobs[player] = nil
+			queues[player] = nil
+			pendingRefunds[player] = nil
+			pendingRefundWorkers[player] = nil
+		end,
+	})
 	print("[CraftService] Initialisé")
 end
 
@@ -379,10 +557,6 @@ function CraftService:Start()
 	getStateRemote.OnServerInvoke = function(player)
 		return serializeState(player)
 	end
-	Players.PlayerRemoving:Connect(function(player)
-		processingJobs[player] = nil
-		queues[player] = nil
-	end)
 	print("[CraftService] Démarré")
 end
 

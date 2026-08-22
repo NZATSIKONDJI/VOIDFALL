@@ -44,7 +44,7 @@ function StatBar.new(parent, config)
 	self.Icon.BackgroundTransparency = 1
 	self.Icon.Font = Enum.Font.GothamBold
 	self.Icon.Text = config.Icon or ""
-	self.Icon.TextColor3 = Color3.fromRGB(240, 240, 240)
+	self.Icon.TextColor3 = Color3.fromRGB(255, 255, 255)
 	self.Icon.TextSize = 16
 	self.Icon.Parent = self.Container
 
@@ -79,7 +79,7 @@ function StatBar.new(parent, config)
 	self.Label.BackgroundTransparency = 1
 	self.Label.Font = Enum.Font.GothamBold
 	self.Label.Text = config.Name
-	self.Label.TextColor3 = Color3.fromRGB(245, 245, 245)
+	self.Label.TextColor3 = Color3.fromRGB(255, 255, 255)
 	self.Label.TextSize = 11
 	self.Label.TextStrokeTransparency = 0.55
 	self.Label.ZIndex = 3

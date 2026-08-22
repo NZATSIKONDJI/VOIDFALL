@@ -29,6 +29,17 @@ local RecipesConfig = {
 		Ingredients = { Fiber = 3 },
 		Result = { ItemId = "Rope", Quantity = 1 },
 	},
+	IronOreToScrapMetal = {
+		Id = "IronOreToScrapMetal",
+		DisplayName = "Traiter le minerai de fer",
+		Description = "Transforme le minerai brut en fer utilisable pour construire.",
+		Category = "Components",
+		Duration = 2,
+		Locked = false,
+		StoreResultWhenFull = true,
+		Ingredients = { IronOre = 1 },
+		Result = { ItemId = "ScrapMetal", Quantity = 1 },
+	},
 	Bandage = {
 		Id = "Bandage",
 		DisplayName = "Bandage",
@@ -57,7 +68,7 @@ local RecipesConfig = {
 		Category = "Tools",
 		Duration = 6,
 		Locked = true,
-		Ingredients = { Wood = 3, IronOre = 6 },
+		Ingredients = { Wood = 3, ScrapMetal = 6 },
 		Result = { ItemId = "IronHammer", Quantity = 1 },
 	},
 }

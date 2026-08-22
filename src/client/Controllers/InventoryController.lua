@@ -33,6 +33,7 @@ local INVENTORY_COLUMNS = 5
 
 local ACTION_PRIORITY = Enum.ContextActionPriority.High.Value + 1
 local ACTION_NAME = "InventoryHotbarSelection"
+local WHEEL_ACTION_NAME = "VOIDFALL_InventoryWheel"
 
 local SLOT_SIZE = 62
 local SLOT_PADDING = 7
@@ -44,7 +45,9 @@ local SLOT_DRAG_BACKGROUND_COLOR = Color3.fromRGB(30, 30, 30)
 local SLOT_LOCKED_BACKGROUND_COLOR = Color3.fromRGB(8, 8, 8)
 local SLOT_STROKE_COLOR = Color3.fromRGB(48, 48, 48)
 local SLOT_LOCKED_STROKE_COLOR = Color3.fromRGB(34, 34, 34)
-local SLOT_TEXT_COLOR = Color3.fromRGB(245, 245, 238)
+local INVENTORY_TEXT_COLOR = Color3.fromRGB(255, 255, 255)
+local SLOT_TEXT_COLOR = INVENTORY_TEXT_COLOR
+local SELECTION_COLOR = Color3.fromRGB(166, 139, 54)
 
 local currentInventory = nil
 local inventoryOpen = false
@@ -76,13 +79,22 @@ local dragGhostIcon
 local dragGhostFallback
 local dragGhostQuantity
 local descriptionSlotIndex = nil
+local wheelInventorySlotIndex = nil
 local equipmentRequestPending = false
 local equipmentFeedbackToken = 0
 local equipmentFeedbackMessage = nil
-local equipmentFeedbackIsError = false
 
 local inventorySlots = {}
 local hotbarSlots = {}
+
+local function updateInventorySelectionIndicators()
+	for slotIndex, slot in pairs(inventorySlots) do
+		if slot and slot.SelectedIndicator then
+			slot.SelectedIndicator.Visible = inventoryOpen
+				and slotIndex == wheelInventorySlotIndex
+		end
+	end
+end
 
 local keyCodes = {
 	[Enum.KeyCode.One] = 1,
@@ -140,6 +152,7 @@ local function createStroke(parent, color, thickness, transparency)
 	stroke.Color = color
 	stroke.Thickness = thickness or 1
 	stroke.Transparency = transparency or 0
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.Parent = parent
 
 	return stroke
@@ -165,7 +178,7 @@ local function createTextLabel(parent, name, text)
 	label.BackgroundTransparency = 1
 	label.BorderSizePixel = 0
 	label.Text = text or ""
-	label.TextColor3 = Color3.fromRGB(232, 232, 226)
+	label.TextColor3 = INVENTORY_TEXT_COLOR
 	label.TextSize = 14
 	label.Font = Enum.Font.Gotham
 	label.Parent = parent
@@ -195,6 +208,56 @@ local function getSlotData(slotIndex)
 	end
 
 	return currentInventory.Slots[slotIndex]
+end
+
+local function getAccessibleInventorySlotCount()
+	if not currentInventory then
+		return 0
+	end
+
+	local configuredCount = tonumber(currentInventory.MaxSlots)
+	if not configuredCount then
+		configuredCount = currentInventory.BackpackEquipped == true
+			and INVENTORY_SLOT_COUNT
+			or BASE_SLOT_COUNT
+	end
+
+	return math.clamp(
+		math.floor(configuredCount),
+		1,
+		INVENTORY_SLOT_COUNT
+	)
+end
+
+local function getHotbarSlotCount()
+	if not currentInventory then
+		return 0
+	end
+
+	local configuredCount = tonumber(currentInventory.HotbarSlots)
+		or HOTBAR_SLOT_COUNT
+	return math.clamp(
+		math.floor(configuredCount),
+		1,
+		HOTBAR_SLOT_COUNT
+	)
+end
+
+local function isWindowVisible(screenName, windowName)
+	local gui = playerGui:FindFirstChild(screenName)
+	if not gui or (gui:IsA("ScreenGui") and not gui.Enabled) then
+		return false
+	end
+
+	local window = gui:FindFirstChild(windowName)
+	return window ~= nil
+		and window:IsA("GuiObject")
+		and window.Visible
+end
+
+local function isAnotherMenuOpen()
+	return isWindowVisible("CraftHUD", "CraftWindow")
+		or isWindowVisible("BuildingHUD", "BuildingCatalog")
 end
 
 local function isBackpackSlot(slotIndex)
@@ -248,33 +311,30 @@ local function updateBackpackEquipmentView()
 
 	if equipmentFeedbackMessage then
 		backpackEquipmentHint.Text = equipmentFeedbackMessage
-		backpackEquipmentHint.TextColor3 = equipmentFeedbackIsError
-			and Color3.fromRGB(232, 132, 119)
-			or Color3.fromRGB(142, 211, 132)
+		backpackEquipmentHint.TextColor3 = INVENTORY_TEXT_COLOR
 	elseif equipmentRequestPending then
 		backpackEquipmentHint.Text = "Demande envoyée au serveur..."
-		backpackEquipmentHint.TextColor3 = Color3.fromRGB(177, 179, 169)
+		backpackEquipmentHint.TextColor3 = INVENTORY_TEXT_COLOR
 	elseif isEquipped then
 		backpackEquipmentHint.Text = "+15 actifs. Le contenu sera conservé mais verrouillé si tu le retires."
-		backpackEquipmentHint.TextColor3 = Color3.fromRGB(177, 179, 169)
+		backpackEquipmentHint.TextColor3 = INVENTORY_TEXT_COLOR
 	elseif selectedBackpack then
 		backpackEquipmentHint.Text = "Clique ici ou fais un clic droit sur le sac."
-		backpackEquipmentHint.TextColor3 = Color3.fromRGB(177, 179, 169)
+		backpackEquipmentHint.TextColor3 = INVENTORY_TEXT_COLOR
 	elseif hasBackpack then
 		backpackEquipmentHint.Text = "Sélectionne le sac dans les 10 emplacements de base."
-		backpackEquipmentHint.TextColor3 = Color3.fromRGB(177, 179, 169)
+		backpackEquipmentHint.TextColor3 = INVENTORY_TEXT_COLOR
 	else
 		backpackEquipmentHint.Text = "Fabrique un sac à dos pour débloquer 15 emplacements."
-		backpackEquipmentHint.TextColor3 = Color3.fromRGB(150, 153, 144)
+		backpackEquipmentHint.TextColor3 = INVENTORY_TEXT_COLOR
 	end
 end
 
-local function showEquipmentFeedback(message, isError)
+local function showEquipmentFeedback(message, _isError)
 	equipmentFeedbackToken += 1
 	local token = equipmentFeedbackToken
 
 	equipmentFeedbackMessage = tostring(message or "")
-	equipmentFeedbackIsError = isError == true
 	updateBackpackEquipmentView()
 
 	task.delay(3.5, function()
@@ -283,7 +343,6 @@ local function showEquipmentFeedback(message, isError)
 		end
 
 		equipmentFeedbackMessage = nil
-		equipmentFeedbackIsError = false
 		updateBackpackEquipmentView()
 	end)
 end
@@ -323,6 +382,10 @@ local function showDescription(slotIndex)
 	end
 
 	descriptionSlotIndex = slotIndex
+	if inventoryOpen then
+		wheelInventorySlotIndex = slotIndex
+		updateInventorySelectionIndicators()
+	end
 
 	local itemData = getItemData(slotData.ItemId)
 
@@ -367,6 +430,23 @@ local function showDescription(slotIndex)
 	updateBackpackEquipmentView()
 end
 
+local function showWheelInventorySelection(slotIndex)
+	wheelInventorySlotIndex = slotIndex
+	updateInventorySelectionIndicators()
+
+	if getSlotData(slotIndex) then
+		showDescription(slotIndex)
+		return
+	end
+
+	descriptionSlotIndex = nil
+	descriptionName.Text = "Emplacement " .. tostring(slotIndex)
+	descriptionCategory.Text = "Emplacement accessible"
+	descriptionText.Text = "Cet emplacement est vide."
+	descriptionStack.Text = ""
+	updateBackpackEquipmentView()
+end
+
 local function createSlot(parent, slotIndex, isHotbar)
 	local button = Instance.new("TextButton")
 
@@ -403,9 +483,7 @@ local function createSlot(parent, slotIndex, isHotbar)
 	slotNumber.Size = UDim2.fromOffset(18, 16)
 	slotNumber.TextXAlignment = Enum.TextXAlignment.Left
 	slotNumber.TextYAlignment = Enum.TextYAlignment.Top
-	slotNumber.TextColor3 = isHotbar
-		and SLOT_TEXT_COLOR
-		or Color3.fromRGB(155, 158, 149)
+	slotNumber.TextColor3 = SLOT_TEXT_COLOR
 	slotNumber.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 	slotNumber.TextStrokeTransparency = isHotbar and 0.2 or 1
 	slotNumber.TextSize = 11
@@ -431,7 +509,7 @@ local function createSlot(parent, slotIndex, isHotbar)
 	fallbackIcon.Size = UDim2.fromOffset(42, 42)
 	fallbackIcon.TextSize = 30
 	fallbackIcon.Font = Enum.Font.GothamBold
-	fallbackIcon.TextColor3 = Color3.fromRGB(213, 211, 194)
+	fallbackIcon.TextColor3 = INVENTORY_TEXT_COLOR
 
 	local quantity = createTextLabel(button, "Quantity", "")
 
@@ -451,7 +529,7 @@ local function createSlot(parent, slotIndex, isHotbar)
 	itemName.Size = UDim2.new(1, -14, 0, 18)
 	itemName.TextSize = 10
 	itemName.Font = Enum.Font.GothamMedium
-	itemName.TextColor3 = Color3.fromRGB(190, 192, 184)
+	itemName.TextColor3 = INVENTORY_TEXT_COLOR
 	itemName.TextTruncate = Enum.TextTruncate.AtEnd
 	itemName.Visible = not isHotbar
 
@@ -463,7 +541,7 @@ local function createSlot(parent, slotIndex, isHotbar)
 	lockOverlay.BorderSizePixel = 0
 	lockOverlay.Text = "SAC\nREQUIS"
 	lockOverlay.TextWrapped = true
-	lockOverlay.TextColor3 = Color3.fromRGB(126, 129, 120)
+	lockOverlay.TextColor3 = INVENTORY_TEXT_COLOR
 	lockOverlay.TextSize = 10
 	lockOverlay.Font = Enum.Font.GothamBold
 	lockOverlay.ZIndex = 5
@@ -475,9 +553,9 @@ local function createSlot(parent, slotIndex, isHotbar)
 
 	selectedIndicator.Name = "SelectedIndicator"
 	selectedIndicator.AnchorPoint = Vector2.new(0.5, 1)
-selectedIndicator.Position = UDim2.fromScale(0.5, 1)
-	selectedIndicator.Size = UDim2.new(1, -12, 0, 4)
-	selectedIndicator.BackgroundColor3 = Color3.fromRGB(205, 174, 74)
+	selectedIndicator.Position = UDim2.fromScale(0.5, 1)
+	selectedIndicator.Size = UDim2.new(1, -12, 0, 2)
+	selectedIndicator.BackgroundColor3 = SELECTION_COLOR
 	selectedIndicator.BorderSizePixel = 0
 	selectedIndicator.Visible = false
 	selectedIndicator.Parent = button
@@ -646,7 +724,7 @@ local function createInterface()
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.Font = Enum.Font.GothamBold
 	title.TextSize = 23
-	title.TextColor3 = Color3.fromRGB(225, 221, 201)
+	title.TextColor3 = INVENTORY_TEXT_COLOR
 
 	inventorySubtitle = createTextLabel(
 		inventoryWindow,
@@ -659,7 +737,7 @@ local function createInterface()
 	inventorySubtitle.TextXAlignment = Enum.TextXAlignment.Left
 	inventorySubtitle.Font = Enum.Font.GothamMedium
 	inventorySubtitle.TextSize = 11
-	inventorySubtitle.TextColor3 = Color3.fromRGB(130, 134, 125)
+	inventorySubtitle.TextColor3 = INVENTORY_TEXT_COLOR
 
 	local closeButton = Instance.new("TextButton")
 
@@ -670,7 +748,7 @@ local function createInterface()
 	closeButton.BackgroundColor3 = Color3.fromRGB(42, 44, 41)
 	closeButton.BorderSizePixel = 0
 	closeButton.Text = "×"
-	closeButton.TextColor3 = Color3.fromRGB(215, 215, 207)
+	closeButton.TextColor3 = INVENTORY_TEXT_COLOR
 	closeButton.TextSize = 24
 	closeButton.Font = Enum.Font.GothamMedium
 	closeButton.Parent = inventoryWindow
@@ -763,7 +841,7 @@ local function createInterface()
 	descriptionName.TextYAlignment = Enum.TextYAlignment.Top
 	descriptionName.Font = Enum.Font.GothamBold
 	descriptionName.TextSize = 17
-	descriptionName.TextColor3 = Color3.fromRGB(225, 221, 201)
+	descriptionName.TextColor3 = INVENTORY_TEXT_COLOR
 
 	descriptionCategory = createTextLabel(
 		descriptionFrame,
@@ -776,7 +854,7 @@ local function createInterface()
 	descriptionCategory.TextXAlignment = Enum.TextXAlignment.Left
 	descriptionCategory.Font = Enum.Font.GothamBold
 	descriptionCategory.TextSize = 11
-	descriptionCategory.TextColor3 = Color3.fromRGB(174, 146, 65)
+	descriptionCategory.TextColor3 = INVENTORY_TEXT_COLOR
 
 	descriptionText = createTextLabel(
 		descriptionFrame,
@@ -791,7 +869,7 @@ local function createInterface()
 	descriptionText.TextYAlignment = Enum.TextYAlignment.Top
 	descriptionText.Font = Enum.Font.Gotham
 	descriptionText.TextSize = 13
-	descriptionText.TextColor3 = Color3.fromRGB(181, 184, 174)
+	descriptionText.TextColor3 = INVENTORY_TEXT_COLOR
 
 	backpackEquipmentStatus = createTextLabel(
 		descriptionFrame,
@@ -803,7 +881,7 @@ local function createInterface()
 	backpackEquipmentStatus.TextXAlignment = Enum.TextXAlignment.Left
 	backpackEquipmentStatus.Font = Enum.Font.GothamBold
 	backpackEquipmentStatus.TextSize = 10
-	backpackEquipmentStatus.TextColor3 = Color3.fromRGB(174, 146, 65)
+	backpackEquipmentStatus.TextColor3 = INVENTORY_TEXT_COLOR
 
 	backpackEquipmentButton = Instance.new("TextButton")
 	backpackEquipmentButton.Name = "BackEquipmentSlot"
@@ -815,7 +893,7 @@ local function createInterface()
 	backpackEquipmentButton.Active = false
 	backpackEquipmentButton.Text = "DOS : VIDE\nAUCUN SAC"
 	backpackEquipmentButton.TextWrapped = true
-	backpackEquipmentButton.TextColor3 = Color3.fromRGB(220, 220, 209)
+	backpackEquipmentButton.TextColor3 = INVENTORY_TEXT_COLOR
 	backpackEquipmentButton.TextSize = 10
 	backpackEquipmentButton.Font = Enum.Font.GothamBold
 	backpackEquipmentButton.Parent = descriptionFrame
@@ -839,7 +917,7 @@ local function createInterface()
 	backpackEquipmentHint.TextYAlignment = Enum.TextYAlignment.Top
 	backpackEquipmentHint.Font = Enum.Font.Gotham
 	backpackEquipmentHint.TextSize = 9
-	backpackEquipmentHint.TextColor3 = Color3.fromRGB(150, 153, 144)
+	backpackEquipmentHint.TextColor3 = INVENTORY_TEXT_COLOR
 
 	descriptionStack = createTextLabel(
 		descriptionFrame,
@@ -855,7 +933,7 @@ local function createInterface()
 	descriptionStack.TextYAlignment = Enum.TextYAlignment.Bottom
 	descriptionStack.Font = Enum.Font.GothamMedium
 	descriptionStack.TextSize = 11
-	descriptionStack.TextColor3 = Color3.fromRGB(140, 144, 134)
+	descriptionStack.TextColor3 = INVENTORY_TEXT_COLOR
 
 	backpackEquipmentButton.Activated:Connect(function()
 		if equipmentRequestPending or not currentInventory then
@@ -1230,6 +1308,7 @@ function InventoryController:UpdateInterface()
 			isAccessible
 		)
 	end
+	updateInventorySelectionIndicators()
 
 	local activeSlots = isBackpackEquipped
 		and INVENTORY_SLOT_COUNT
@@ -1271,7 +1350,7 @@ function InventoryController:UpdateInterface()
 
 		if isSelected then
 			hotbarSlot.Stroke.Color =
-				Color3.fromRGB(205, 174, 74)
+				SELECTION_COLOR
 
 			hotbarSlot.Stroke.Thickness = 2
 		else
@@ -1282,7 +1361,9 @@ function InventoryController:UpdateInterface()
 		end
 	end
 
-	if descriptionSlotIndex and getSlotData(descriptionSlotIndex) then
+	if inventoryOpen and wheelInventorySlotIndex then
+		showWheelInventorySelection(wheelInventorySlotIndex)
+	elseif descriptionSlotIndex and getSlotData(descriptionSlotIndex) then
 		showDescription(descriptionSlotIndex)
 	elseif descriptionSlotIndex then
 		clearDescription()
@@ -1293,7 +1374,11 @@ function InventoryController:UpdateInterface()
 end
 
 function InventoryController:SetInventoryOpen(isOpen)
-	inventoryOpen = isOpen == true
+	local shouldOpen = isOpen == true
+	if shouldOpen and isAnotherMenuOpen() then
+		return
+	end
+	inventoryOpen = shouldOpen
 
 	print(
 		"[InventoryController] SetInventoryOpen :",
@@ -1328,6 +1413,8 @@ function InventoryController:SetInventoryOpen(isOpen)
 			inventoryWindow.Visible
 		)
 	else
+		wheelInventorySlotIndex = nil
+		updateInventorySelectionIndicators()
 		hideDragGhost()
 		clearDescription()
 		self:UpdateInterface()
@@ -1599,8 +1686,80 @@ function InventoryController:HandleHotbarAction(
 	return Enum.ContextActionResult.Sink
 end
 
+function InventoryController:HandleMouseWheel(inputState, input)
+	if isAnotherMenuOpen() then
+		return Enum.ContextActionResult.Pass
+	end
+	if not input
+		or input.UserInputType ~= Enum.UserInputType.MouseWheel
+		or not currentInventory
+		or UserInputService:GetFocusedTextBox()
+	then
+		return Enum.ContextActionResult.Pass
+	end
+	if inputState ~= Enum.UserInputState.Change then
+		return Enum.ContextActionResult.Sink
+	end
+	if dragging or pressedSlot then
+		return Enum.ContextActionResult.Sink
+	end
+
+	local wheelDelta = input.Position.Z
+	if wheelDelta == 0 then
+		return Enum.ContextActionResult.Sink
+	end
+	local direction = wheelDelta > 0 and 1 or -1
+
+	if inventoryOpen then
+		local slotCount = getAccessibleInventorySlotCount()
+		if slotCount <= 0 then
+			return Enum.ContextActionResult.Sink
+		end
+
+		local currentSlot = wheelInventorySlotIndex
+			or descriptionSlotIndex
+			or tonumber(currentInventory.SelectedSlot)
+		if not currentSlot then
+			currentSlot = direction > 0 and 0 or 1
+		else
+			currentSlot = math.clamp(
+				math.floor(currentSlot),
+				1,
+				slotCount
+			)
+		end
+
+		for _ = 1, slotCount do
+			local nextSlot = ((currentSlot - 1 + direction) % slotCount) + 1
+			local slot = inventorySlots[nextSlot]
+			currentSlot = nextSlot
+			if slot and slot.IsAccessible then
+				showWheelInventorySelection(nextSlot)
+				return Enum.ContextActionResult.Sink
+			end
+		end
+		return Enum.ContextActionResult.Sink
+	end
+
+	local hotbarSlotCount = getHotbarSlotCount()
+	if hotbarSlotCount <= 0 then
+		return Enum.ContextActionResult.Sink
+	end
+
+	local currentSlot = tonumber(currentInventory.SelectedSlot) or 1
+	currentSlot = math.clamp(
+		math.floor(currentSlot),
+		1,
+		hotbarSlotCount
+	)
+	local nextSlot = ((currentSlot - 1 + direction) % hotbarSlotCount) + 1
+	self:SelectHotbarSlot(nextSlot)
+	return Enum.ContextActionResult.Sink
+end
+
 function InventoryController:BindInputs()
 	ContextActionService:UnbindAction(ACTION_NAME)
+	ContextActionService:UnbindAction(WHEEL_ACTION_NAME)
 	ContextActionService:UnbindAction("VOIDFALL_ToggleInventory")
 
 	ContextActionService:BindActionAtPriority(
@@ -1633,6 +1792,16 @@ function InventoryController:BindInputs()
 		Enum.KeyCode.Four,
 		Enum.KeyCode.Five,
 		Enum.KeyCode.Six
+	)
+
+	ContextActionService:BindActionAtPriority(
+		WHEEL_ACTION_NAME,
+		function(_actionName, inputState, inputObject)
+			return self:HandleMouseWheel(inputState, inputObject)
+		end,
+		false,
+		ACTION_PRIORITY,
+		Enum.UserInputType.MouseWheel
 	)
 
 	UserInputService.InputBegan:Connect(function(input, _gameProcessedEvent)

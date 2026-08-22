@@ -1,5 +1,12 @@
 # Système d'inventaire
 
+## Contrôles
+
+- inventaire fermé : roulette vers le haut pour aller au slot de barre rapide
+  suivant (à droite), roulette vers le bas pour revenir au précédent (à gauche) ;
+- inventaire ouvert : la roulette parcourt de la même façon tous les slots actifs
+  et met à jour la description de l'objet sélectionné.
+
 L'inventaire possède 10 emplacements de base. Les emplacements 1 à 6 forment
 également la barre rapide.
 
@@ -36,9 +43,31 @@ Les autres objets peuvent être préparés sur un Rig R15 puis stockés comme
 
 ## Persistance
 
-Les slots 1 à 25 et `BackpackEquipped` doivent tous être sauvegardés, y compris
-quand le sac est retiré et que `MaxSlots` vaut 10. `SaveService` n'implémente pas
-encore le DataStore : la persistance après déconnexion reste donc à ajouter.
+`SaveService` sauvegarde les slots 1 à 25, `BackpackEquipped` et les objets en
+récupération dans le DataStore du serveur publié, y compris quand le sac est
+retiré et que `MaxSlots` vaut 10.
+
+Le mode Studio se règle dans `src/server/Config/SaveConfig.lua` :
+
+- `Session` (par défaut) ignore les sauvegardes et reprend les `Slots` écrits
+  dans `PlayerService` à chaque nouveau test ; aucun DataStore n'est lu ou écrit ;
+- `Isolated` teste la persistance avec `VOIDFALL_PlayerData_Studio_v1`, totalement
+  séparé des données du jeu publié. Ce mode demande une expérience publiée et
+  l'accès Studio aux services API.
+
+Après une modification des slots en mode `Session`, il faut arrêter puis relancer
+le test : les données du joueur déjà créé ne sont pas remplacées en pleine partie.
+
+Le schéma d'inventaire 5 migre uniquement l'ancien kit de test exact
+(`Rope x2`, `Wood x12`, `Fiber x8`) vers le kit actuel (`Stone x20`, `Wood x20`,
+`Fiber x20`). Il reconnaît aussi le kit intermédiaire exact en schéma 4 avec
+`Stone x2`. Tout inventaire joué ou différent est conservé tel quel. Une
+sauvegarde corrompue ou provenant d'un schéma futur est refusée au chargement
+afin de ne jamais être remplacée silencieusement.
+
+Lorsqu'une conversion de minerai se termine sans slot disponible, son résultat
+est conservé dans `RecoveryItems`, sauvegardé, puis replacé automatiquement dans
+la première pile ou case disponible.
 
 ## Vérifications manuelles
 
