@@ -38,8 +38,8 @@ function PlayerService:CreatePlayerData(player)
 				[3] = { ItemId = "Knife", Quantity = 1 },
 				[4] = { ItemId = "Hammer", Quantity = 1 },
 				[5] = { ItemId = "Stone", Quantity = 50 },
-				[6] = { ItemId = "Bandage", Quantity = 5 },
-				[7] = { ItemId = "WaterBottle", Quantity = 5 },
+				[6] = { ItemId = "Bandage", Quantity = 50},
+				[7] = { ItemId = "Rope", Quantity = 50},
 				[8] = { ItemId = "Wood", Quantity = 50 },
 				[9] = { ItemId = "Fiber", Quantity = 50 },
 				
