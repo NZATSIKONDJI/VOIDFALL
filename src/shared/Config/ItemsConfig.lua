@@ -69,7 +69,7 @@ local ItemsConfig = {
 		Description = "Une ressource solide utilisée pour fabriquer des outils.",
 		Category = "Resource",
 
-		MaxStack = 50,
+		MaxStack = 75,
 
 		Icon = "rbxassetid://88887098707097",
 	},
@@ -92,6 +92,12 @@ local ItemsConfig = {
 	},
 	IronOre = {
 		Id = "IronOre", DisplayName = "Minerai de fer",
+		Description = "Un minerai brut extrait des gisements de fer.",
+		Category = "Resource", MaxStack = 50, Icon = "rbxassetid://101924497952567",
+	},
+	-- CompatibilitÃ© avec les anciennes sauvegardes qui utilisent l'identifiant "Iron".
+	Iron = {
+		Id = "Iron", DisplayName = "Minerai de fer",
 		Description = "Un minerai brut extrait des gisements de fer.",
 		Category = "Resource", MaxStack = 50, Icon = "rbxassetid://101924497952567",
 	},

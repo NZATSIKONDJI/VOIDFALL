@@ -4,10 +4,9 @@ local DEFAULT_ROTATION_STEP = 90
 local WALL_HEIGHT = 6
 
 local buildingOrder = {
-	"Foundation",
+	"Floor",
 	"Wall",
 	"Door",
-	"Floor",
 	"Roof",
 	"Chest",
 	"Campfire",
@@ -16,20 +15,6 @@ local buildingOrder = {
 }
 
 local BuildingsConfig = {
-	Foundation = {
-		Id = "Foundation",
-		DisplayName = "Fondation",
-		Description = "Une base solide sur laquelle assembler un abri.",
-		Category = "Structural",
-		SortOrder = 1,
-		ModelName = "Foundation",
-		Size = Vector3.new(8, 1, 8),
-		PlacementType = "Ground",
-		RequiresHammer = true,
-		Cost = { Wood = 12, Stone = 4 },
-		MaxHealth = 700,
-		RepairCost = { Wood = 3, Stone = 1 },
-	},
 	Wall = {
 		Id = "Wall",
 		DisplayName = "Mur",
@@ -39,7 +24,7 @@ local BuildingsConfig = {
 		ModelName = "Wall",
 		Size = Vector3.new(8, WALL_HEIGHT, 0.5),
 		CollisionSize = Vector3.new(7.2, WALL_HEIGHT, 0.5),
-		PlacementType = "Edge",
+		PlacementType = "Ground",
 		RequiresHammer = true,
 		Cost = { Wood = 8, Stone = 2 },
 		MaxHealth = 450,
@@ -54,7 +39,7 @@ local BuildingsConfig = {
 		ModelName = "Door",
 		Size = Vector3.new(8, WALL_HEIGHT, 0.5),
 		CollisionSize = Vector3.new(7.2, WALL_HEIGHT, 0.5),
-		PlacementType = "Edge",
+		PlacementType = "Ground",
 		RequiresHammer = true,
 		Cost = { Wood = 10, Fiber = 2, ScrapMetal = 1 },
 		MaxHealth = 400,
@@ -63,13 +48,13 @@ local BuildingsConfig = {
 	Floor = {
 		Id = "Floor",
 		DisplayName = "Sol",
-		Description = "Un plancher modulaire à poser sur une fondation.",
+		Description = "Un plancher modulaire à poser directement sur le terrain.",
 		Category = "Structural",
-		SortOrder = 4,
+		SortOrder = 1,
 		ModelName = "Floor",
 		Size = Vector3.new(8, 0.5, 8),
 		CollisionSize = Vector3.new(7.2, 0.5, 7.2),
-		PlacementType = "Foundation",
+		PlacementType = "Ground",
 		RequiresHammer = true,
 		Cost = { Wood = 6 },
 		MaxHealth = 300,
@@ -80,7 +65,7 @@ local BuildingsConfig = {
 		DisplayName = "Toit",
 		Description = "Un toit en bois qui protège un module de la base.",
 		Category = "Structural",
-		SortOrder = 5,
+		SortOrder = 4,
 		ModelName = "Roof",
 		Size = Vector3.new(8, 2, 8),
 		CollisionSize = Vector3.new(7.2, 1.8, 7.2),
@@ -96,7 +81,7 @@ local BuildingsConfig = {
 		DisplayName = "Coffre",
 		Description = "Un coffre pour stocker les ressources de la base.",
 		Category = "Storage",
-		SortOrder = 6,
+		SortOrder = 5,
 		ModelName = "Chest",
 		Size = Vector3.new(4, 2.5, 2.5),
 		PlacementType = "Surface",
@@ -111,10 +96,10 @@ local BuildingsConfig = {
 		DisplayName = "Feu de camp",
 		Description = "Un foyer rudimentaire pour éclairer et cuisiner.",
 		Category = "Utility",
-		SortOrder = 7,
+		SortOrder = 6,
 		ModelName = "Campfire",
 		Size = Vector3.new(3.5, 1.5, 3.5),
-		PlacementType = "Ground",
+		PlacementType = "Surface",
 		RequiresHammer = true,
 		Cost = { Wood = 4, Stone = 8 },
 		MaxHealth = 250,
@@ -125,7 +110,7 @@ local BuildingsConfig = {
 		DisplayName = "Établi",
 		Description = "Un établi robuste destiné aux fabrications avancées.",
 		Category = "Utility",
-		SortOrder = 8,
+		SortOrder = 7,
 		ModelName = "Workbench",
 		Size = Vector3.new(5, 3, 3),
 		PlacementType = "Surface",
@@ -139,7 +124,7 @@ local BuildingsConfig = {
 		DisplayName = "Lit",
 		Description = "Un couchage qui pourra servir de point de réapparition.",
 		Category = "Utility",
-		SortOrder = 9,
+		SortOrder = 8,
 		ModelName = "Bed",
 		Size = Vector3.new(6, 2, 3.5),
 		PlacementType = "Surface",
@@ -156,6 +141,9 @@ for _, structureId in ipairs(buildingOrder) do
 	config.MaxDistance = DEFAULT_MAX_DISTANCE
 	config.RotationStep = DEFAULT_ROTATION_STEP
 end
+
+-- A floor occupies one full modular cell; all adjacent floors share its grid.
+BuildingsConfig.Floor.GridSize = BuildingsConfig.Floor.Size.X
 
 function BuildingsConfig.Get(structureId)
 	if type(structureId) ~= "string" then

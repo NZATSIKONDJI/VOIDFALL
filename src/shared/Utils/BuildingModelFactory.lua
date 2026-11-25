@@ -82,32 +82,6 @@ local function addWallSnapPoints(root, size)
 	addAttachment(root, "SnapBottom", Vector3.new(0, 0, 0), 0)
 end
 
-local function buildFoundation(model, config, root)
-	createPart(
-		model,
-		"FoundationBase",
-		Vector3.new(config.Size.X, 0.65, config.Size.Z),
-		CFrame.new(0, 0.325, 0),
-		COLORS.DarkWood,
-		Enum.Material.WoodPlanks,
-		true
-	)
-
-	for plankIndex = -2, 2 do
-		createPart(
-			model,
-			"TopPlank" .. tostring(plankIndex + 3),
-			Vector3.new(config.Size.X - 0.08, 0.35, 1.52),
-			CFrame.new(0, 0.825, plankIndex * 1.6),
-			COLORS.Wood,
-			Enum.Material.WoodPlanks,
-			false
-		)
-	end
-
-	addHorizontalSnapPoints(root, config.Size)
-end
-
 local function buildWall(model, config, root)
 	createPart(
 		model,
@@ -239,8 +213,7 @@ local function buildFloor(model, config, root)
 			model,
 			"FloorPlank" .. tostring(plankIndex + 3),
 			Vector3.new(config.Size.X - 0.08, 0.2, 1.52),
-			-- Un léger relief évite le z-fighting avec le dessus de la fondation
-			-- dans laquelle le plancher est encastré.
+			-- Un léger relief sépare les planches de leur base.
 			CFrame.new(0, 0.41, plankIndex * 1.6),
 			COLORS.Wood,
 			Enum.Material.WoodPlanks,
@@ -473,7 +446,6 @@ local function buildBed(model, config)
 end
 
 local builders = {
-	Foundation = buildFoundation,
 	Wall = buildWall,
 	Door = buildDoor,
 	Floor = buildFloor,

@@ -22,7 +22,7 @@ local BASE_SLOT_COUNT = 10
 local BACKPACK_SLOT_COUNT = 15
 local TOTAL_SLOT_COUNT = BASE_SLOT_COUNT + BACKPACK_SLOT_COUNT
 local DEFAULT_HOTBAR_SLOTS = 6
-local INVENTORY_SCHEMA_VERSION = 5
+local INVENTORY_SCHEMA_VERSION = 7
 local REQUEST_COOLDOWN = 0.08
 
 -- Kit utilisé pendant les premiers tests persistants du Sprint 5. La migration
@@ -38,6 +38,7 @@ local LEGACY_STARTER_SLOTS = {
 	[7] = { ItemId = "WaterBottle", Quantity = 5 },
 	[8] = { ItemId = "Wood", Quantity = 12 },
 	[9] = { ItemId = "Fiber", Quantity = 8 },
+	[10] = { ItemId = "Iron", Quantity = 20 },
 }
 
 -- Kit exact produit par la première migration vers le schéma 4. Il est reconnu
@@ -52,6 +53,21 @@ local INTERMEDIATE_STARTER_SLOTS = {
 	[7] = { ItemId = "WaterBottle", Quantity = 5 },
 	[8] = { ItemId = "Wood", Quantity = 20 },
 	[9] = { ItemId = "Fiber", Quantity = 20 },
+	[10] = { ItemId = "Iron", Quantity = 20 },
+}
+
+-- Starter kit currently used before iron was added to the live default data.
+-- Only this exact untouched inventory receives the one-time iron migration.
+local CURRENT_STARTER_WITHOUT_IRON = {
+	[1] = { ItemId = "Axe", Quantity = 1 },
+	[2] = { ItemId = "Pickaxe", Quantity = 1 },
+	[3] = { ItemId = "Knife", Quantity = 1 },
+	[4] = { ItemId = "Hammer", Quantity = 1 },
+	[5] = { ItemId = "Stone", Quantity = 50 },
+	[6] = { ItemId = "Bandage", Quantity = 50 },
+	[7] = { ItemId = "Rope", Quantity = 50 },
+	[8] = { ItemId = "Wood", Quantity = 50 },
+	[9] = { ItemId = "Fiber", Quantity = 50 },
 }
 
 local getInventoryRemote
@@ -151,14 +167,38 @@ local function migrateLegacyStarterInventory(inventory)
 		inventory,
 		INTERMEDIATE_STARTER_SLOTS
 	)
-	if not matchesLegacy and not matchesIntermediate then
+	local matchesCurrentWithoutIron = matchesStarterInventory(
+		inventory,
+		CURRENT_STARTER_WITHOUT_IRON
+	)
+	if not matchesLegacy and not matchesIntermediate and not matchesCurrentWithoutIron then
 		return false
 	end
 
-	inventory.Slots[5] = { ItemId = "Stone", Quantity = 20 }
-	inventory.Slots[8] = { ItemId = "Wood", Quantity = 20 }
-	inventory.Slots[9] = { ItemId = "Fiber", Quantity = 20 }
+	if matchesCurrentWithoutIron then
+		inventory.Slots[10] = { ItemId = "Iron", Quantity = 20 }
+	else
+		inventory.Slots[5] = { ItemId = "Stone", Quantity = 20 }
+		inventory.Slots[8] = { ItemId = "Wood", Quantity = 20 }
+		inventory.Slots[9] = { ItemId = "Fiber", Quantity = 20 }
+	end
 	return true
+end
+
+local function migrateIronAlias(inventory)
+	for _, slotData in pairs(inventory.Slots or {}) do
+		if type(slotData) == "table" and slotData.ItemId == "Iron" then
+			-- Keep the full amount while switching to the identifier used by
+			-- the IronOre recipe and resource definition.
+			slotData.ItemId = "IronOre"
+		end
+	end
+	local ironAmount = inventory.RecoveryItems and inventory.RecoveryItems.Iron
+	if type(ironAmount) == "number" and ironAmount > 0 then
+		inventory.RecoveryItems.IronOre =
+			(inventory.RecoveryItems.IronOre or 0) + ironAmount
+		inventory.RecoveryItems.Iron = nil
+	end
 end
 
 local function sanitizeSavedInteger(value, defaultValue, minimum, maximum)
@@ -318,6 +358,7 @@ local function deserializeInventory(savedInventory)
 
 	if savedSchemaVersion < INVENTORY_SCHEMA_VERSION then
 		migrateLegacyStarterInventory(inventory)
+		migrateIronAlias(inventory)
 	end
 	inventory.SchemaVersion = INVENTORY_SCHEMA_VERSION
 
@@ -685,6 +726,7 @@ function InventoryService:EnsureInventory(player)
 	end
 	if schemaVersion < INVENTORY_SCHEMA_VERSION then
 		migrateLegacyStarterInventory(inventory)
+		migrateIronAlias(inventory)
 		inventory.SchemaVersion = INVENTORY_SCHEMA_VERSION
 	end
 

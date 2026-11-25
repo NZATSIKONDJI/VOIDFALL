@@ -108,6 +108,34 @@ local function snapCoordinate(value, gridSize)
 	return math.floor(value / gridSize + 0.5) * gridSize
 end
 
+local function snapEdgeToFloor(floor, definition, worldPosition)
+	if not floor or not floor.PrimaryPart then
+		return nil
+	end
+	local floorDefinition = BuildingsConfig.Get(floor:GetAttribute("StructureId"))
+	if not floorDefinition or floorDefinition.Id ~= "Floor" then
+		return nil
+	end
+	local localPoint = floor.PrimaryPart.CFrame:PointToObjectSpace(worldPosition)
+	local floorRotation = tonumber(floor:GetAttribute("RotationIndex")) or 0
+	local halfX, halfZ = floorDefinition.Size.X / 2, floorDefinition.Size.Z / 2
+	local distanceToXEdge = halfX - math.abs(localPoint.X)
+	local distanceToZEdge = halfZ - math.abs(localPoint.Z)
+	local x, z, placementRotation
+	local inset = (tonumber(definition.Size.Z) or 0) / 2
+	if distanceToZEdge <= distanceToXEdge then
+		z = (localPoint.Z >= 0 and 1 or -1) * (halfZ - inset)
+		x = 0
+		placementRotation = floorRotation % 2
+	else
+		x = (localPoint.X >= 0 and 1 or -1) * (halfX - inset)
+		z = 0
+		placementRotation = (floorRotation + 1) % 4
+	end
+	local edgePoint = floor.PrimaryPart.CFrame:PointToWorldSpace(Vector3.new(x, 0, z))
+	return edgePoint.X, edgePoint.Z, placementRotation
+end
+
 local function normalizeRotationIndex(rotationIndex, rotationStep)
 	rotationIndex = tonumber(rotationIndex)
 	if not isFiniteNumber(rotationIndex)
@@ -162,7 +190,7 @@ local function getRoofRaycastExclusions(player)
 
 	for _, structure in ipairs(folder:GetChildren()) do
 		local structureId = structure:GetAttribute("StructureId")
-		if structureId ~= "Foundation" and structureId ~= "Floor" then
+		if structureId ~= "Floor" then
 			table.insert(excluded, structure)
 		end
 	end
@@ -192,21 +220,24 @@ local function validatePlacementSupport(
 		if placementType == "Ground" or placementType == "Surface" then
 			return true, nil
 		end
-		return false, "Cette structure doit être fixée à une fondation ou à un sol."
+		return false, "Cette structure doit être fixée à un sol."
 	end
 
 	local supportDefinition = BuildingsConfig.Get(supportStructure:GetAttribute("StructureId"))
 	if not supportDefinition or not supportStructure.PrimaryPart then
 		return false, "Support de construction invalide."
 	end
+	if placementType == "Ground" and (definition.Id == "Wall" or definition.Id == "Door") then
+		return true, nil
+	end
 	if supportStructure:GetAttribute("OwnerUserId") ~= player.UserId then
-		return false, "Cette fondation ne t'appartient pas."
+		return false, "Ce sol ne t'appartient pas."
 	end
 	if placementType == "Ground" then
 		return false, "Cette structure doit être posée directement sur le terrain."
 	end
-	if supportDefinition.Id ~= "Foundation" and supportDefinition.Id ~= "Floor" then
-		return false, "Utilise une fondation ou un sol comme support."
+	if supportDefinition.Id ~= "Floor" then
+		return false, "Utilise un sol comme support."
 	end
 
 	local localPoint = supportStructure.PrimaryPart.CFrame:PointToObjectSpace(
@@ -217,23 +248,16 @@ local function validatePlacementSupport(
 	local tolerance = definition.GridSize / 2 + 0.2
 	local insideSupport = math.abs(localPoint.X) <= halfX + tolerance
 		and math.abs(localPoint.Z) <= halfZ + tolerance
-	if not insideSupport then
+	-- Walls and doors attach to the floor perimeter; their snapped anchor can
+	-- fall just beyond the footprint. Validate them against an edge below.
+	if placementType ~= "Edge" and not insideSupport then
 		return false, "Le point de fixation dépasse du support."
-	end
-
-	if placementType == "Foundation" then
-		if supportDefinition.Id ~= "Foundation" then
-			return false, "Le sol doit être posé directement sur une fondation."
-		end
-		local centered = math.abs(localPoint.X) <= tolerance
-			and math.abs(localPoint.Z) <= tolerance
-		return centered, centered and nil or "Le sol doit être centré sur la fondation."
 	end
 
 	if placementType == "Roof" then
 		local centered = math.abs(localPoint.X) <= tolerance
 			and math.abs(localPoint.Z) <= tolerance
-		return centered, centered and nil or "Le toit doit être centré sur la fondation."
+		return centered, centered and nil or "Le toit doit être centré sur le sol."
 	end
 
 	if placementType == "Edge" then
@@ -570,11 +594,27 @@ local function getCanonicalPlacement(player, definition, requestedBasePosition, 
 	local snappedX = snapCoordinate(requestedBasePosition.X, gridSize)
 	local snappedZ = snapCoordinate(requestedBasePosition.Z, gridSize)
 	local rayHeight = math.max(12, definition.Size.Y + 4)
-	local rayOrigin = Vector3.new(snappedX, requestedBasePosition.Y + rayHeight, snappedZ)
+	local rayX = definition.PlacementType == "Edge" and requestedBasePosition.X or snappedX
+	local rayZ = definition.PlacementType == "Edge" and requestedBasePosition.Z or snappedZ
+	local rayOrigin = Vector3.new(rayX, requestedBasePosition.Y + rayHeight, rayZ)
 	local rayDirection = Vector3.new(0, -(rayHeight + 8), 0)
 	local raycastParams = RaycastParams.new()
 	raycastParams.FilterType = Enum.RaycastFilterType.Exclude
 	local raycastExclusions = { player.Character }
+	if (definition.Id == "Wall" or definition.Id == "Door") and playerBuildingsFolder then
+		for _, ownerFolder in ipairs(playerBuildingsFolder:GetChildren()) do
+			for _, structure in ipairs(ownerFolder:GetChildren()) do
+				local structureDefinition = BuildingsConfig.Get(
+					structure:GetAttribute("StructureId")
+				)
+				if structureDefinition
+					and (structureDefinition.Id == "Wall" or structureDefinition.Id == "Door")
+				then
+					table.insert(raycastExclusions, structure)
+				end
+			end
+		end
+	end
 	if definition.PlacementType == "Roof" then
 		for _, structure in ipairs(getRoofRaycastExclusions(player)) do
 			table.insert(raycastExclusions, structure)
@@ -593,6 +633,14 @@ local function getCanonicalPlacement(player, definition, requestedBasePosition, 
 	if hasNoBuildAttribute(result.Instance) then
 		return nil, nil, "La construction est interdite dans cette zone."
 	end
+	if definition.PlacementType == "Edge" then
+		local floor = findStructureAncestor(result.Instance)
+		local edgeX, edgeZ, edgeRotation = snapEdgeToFloor(floor, definition, requestedBasePosition)
+		if edgeX then
+			snappedX, snappedZ = edgeX, edgeZ
+			normalizedRotation = edgeRotation
+		end
+	end
 	local validSupport, supportError = validatePlacementSupport(
 		player,
 		definition,
@@ -610,13 +658,7 @@ local function getCanonicalPlacement(player, definition, requestedBasePosition, 
 	if supportStructure and supportStructure.PrimaryPart then
 		local supportDefinition = BuildingsConfig.Get(supportStructure:GetAttribute("StructureId"))
 		if supportDefinition then
-			if definition.PlacementType == "Foundation" then
-				-- Le plancher est encastré dans le haut de la fondation. Son dessus
-				-- reste ainsi sur le même plan que la fondation nue.
-				baseY = supportStructure.PrimaryPart.Position.Y
-					+ supportDefinition.Size.Y
-					- definition.Size.Y
-			elseif definition.PlacementType == "Edge" then
+			if definition.PlacementType == "Edge" then
 				baseY = supportStructure.PrimaryPart.Position.Y + supportDefinition.Size.Y
 			elseif definition.PlacementType == "Roof" then
 				baseY = supportStructure.PrimaryPart.Position.Y
@@ -678,7 +720,12 @@ local function hasBlockingCollision(player, definition, placementCFrame, support
 	local filter = { player.Character }
 	local supportStructure = supportPart and findStructureAncestor(supportPart)
 	if supportStructure then
-		table.insert(filter, supportStructure)
+		local isGroundWall = (definition.Id == "Wall" or definition.Id == "Door")
+			and definition.PlacementType == "Ground"
+		local supportId = supportStructure:GetAttribute("StructureId")
+		if not isGroundWall or supportId == "Floor" then
+			table.insert(filter, supportStructure)
+		end
 	elseif supportPart then
 		table.insert(filter, supportPart)
 	end

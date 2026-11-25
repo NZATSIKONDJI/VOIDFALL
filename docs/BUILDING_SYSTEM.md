@@ -38,10 +38,9 @@ fabrication avec la recette « Traiter le minerai de fer » (1 minerai = 1 fer).
 
 | Identifiant | Structure | Coût | PV |
 | --- | --- | --- | ---: |
-| Foundation | Fondation | 12 bois, 4 pierres | 700 |
+| Floor | Sol de base | 6 bois | 300 |
 | Wall | Mur | 8 bois, 2 pierres | 450 |
 | Door | Porte | 10 bois, 2 fibres, 1 fer | 400 |
-| Floor | Sol | 6 bois | 300 |
 | Roof | Toit | 10 bois, 2 fibres | 350 |
 | Chest | Coffre | 12 bois, 2 fers | 300 |
 | Campfire | Feu de camp | 4 bois, 8 pierres | 250 |
@@ -51,8 +50,10 @@ fabrication avec la recette « Traiter le minerai de fer » (1 minerai = 1 fer).
 Les coûts, dimensions et PV se règlent dans
 ReplicatedStorage/Shared/Config/BuildingsConfig.
 
-Le toit doit être centré sur une fondation ou un sol. Il est automatiquement
-placé 6 studs au-dessus du support, au niveau du sommet des murs.
+Le premier sol se pose directement sur le terrain. Les sols adjacents se
+placent sur le terrain et s'alignent sur la grille. Les murs et les portes se
+fixent aux bords d'un sol ; le toit doit être centré au-dessus d'un sol. Il est
+automatiquement placé 6 studs au-dessus du sol, au niveau du sommet des murs.
 
 ## Ajouter les modèles définitifs dans Studio
 
@@ -132,14 +133,15 @@ jeu suivante et n'est pas simulée par le service de placement.
 ## Checklist de test
 
 1. sélectionner le marteau puis ouvrir le mode avec B ;
-2. vérifier le fantôme vert sur le sol et rouge dans un obstacle ;
-3. placer deux pièces adjacentes et tester les quatre rotations ;
+2. poser un sol sur le terrain et vérifier le fantôme vert sur une surface
+   valide ;
+3. poser un mur sur un bord du sol, puis un deuxième sol adjacent ;
 4. vérifier qu'un placement refusé ne consomme rien ;
 5. vérifier qu'un placement accepté retire le coût exact ;
 6. endommager une structure avec BuildingService:DamageStructure, puis la
    réparer avec T ;
 7. vérifier qu'un autre joueur ne peut ni réparer ni détruire la structure ;
 8. quitter puis rejoindre et contrôler le rechargement de la base ;
-9. placer un toit sur une fondation nue puis après avoir posé les murs ;
-10. vérifier que le toit reste à la même hauteur avec ou sans sol ;
+9. placer un toit centré au-dessus d'un sol après avoir posé les murs ;
+10. vérifier que le toit reste à la bonne hauteur ;
 11. tester la limite de distance et une zone portant NoBuild = true.

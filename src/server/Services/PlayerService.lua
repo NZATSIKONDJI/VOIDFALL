@@ -23,7 +23,7 @@ function PlayerService:CreatePlayerData(player)
 		MaxStamina = 100,
 
 		Inventory = {
-			SchemaVersion = 5,
+			SchemaVersion = 7,
 			MaxSlots = 10,
 			BaseSlots = 10,
 			BackpackSlots = 15,
@@ -35,14 +35,13 @@ function PlayerService:CreatePlayerData(player)
 			Slots = {
 				[1] = { ItemId = "Axe", Quantity = 1 },
 				[2] = { ItemId = "Pickaxe", Quantity = 1 },
-				[3] = { ItemId = "Knife", Quantity = 1 },
 				[4] = { ItemId = "Hammer", Quantity = 1 },
-				[5] = { ItemId = "Stone", Quantity = 50 },
-				[6] = { ItemId = "Bandage", Quantity = 50},
-				[7] = { ItemId = "Rope", Quantity = 50},
-				[8] = { ItemId = "Wood", Quantity = 50 },
-				[9] = { ItemId = "Fiber", Quantity = 50 },
-				
+				[5] = { ItemId = "Stone", Quantity = 90 },
+				[6] = { ItemId = "Bandage", Quantity = 90},
+				[7] = { ItemId = "Rope", Quantity = 90},
+				[8] = { ItemId = "Wood", Quantity = 90 },
+				[9] = { ItemId = "Fiber", Quantity = 90 },
+				[10] = { ItemId = "IronOre", Quantity = 90 },
 			},
 		},
 

@@ -61,6 +61,7 @@ local structures = {}
 local screenGui
 local toggleButton
 local catalogPanel
+local manualPanel
 local modeLabel
 local placementStatusLabel
 local feedbackLabel
@@ -75,6 +76,7 @@ local previewModel
 local previewHighlight
 local previewVisualParts = {}
 local currentPlacementPosition
+local currentPlacementRotationIndex = 0
 local currentPlacementValid = false
 local currentPlacementReason = ""
 local currentTarget
@@ -445,8 +447,27 @@ local function getRoofRaycastExclusions()
 
 	for _, structure in ipairs(playerFolder:GetChildren()) do
 		local structureId = structure:GetAttribute("StructureId")
-		if structureId ~= "Foundation" and structureId ~= "Floor" then
+		if structureId ~= "Floor" then
 			table.insert(excluded, structure)
+		end
+	end
+	return excluded
+end
+
+local function getEdgeRaycastExclusions()
+	local excluded = {}
+	local buildingsFolder = Workspace:FindFirstChild("PlayerBuildings")
+	if not buildingsFolder then
+		return excluded
+	end
+	for _, ownerFolder in ipairs(buildingsFolder:GetChildren()) do
+		for _, structure in ipairs(ownerFolder:GetChildren()) do
+			local structureConfig = getConfig(structure:GetAttribute("StructureId"))
+			if structureConfig
+				and (structureConfig.Id == "Wall" or structureConfig.Id == "Door")
+			then
+				table.insert(excluded, structure)
+			end
 		end
 	end
 	return excluded
@@ -476,9 +497,12 @@ local function raycastFromCamera()
 	end
 	local ray = camera:ViewportPointToRay(screenPosition.X, screenPosition.Y)
 	local config = currentMode == MODE_PLACE and getSelectedConfig() or nil
-	local extraExcluded = config and config.PlacementType == "Roof"
-		and getRoofRaycastExclusions()
-		or nil
+	local extraExcluded
+	if config and config.PlacementType == "Roof" then
+		extraExcluded = getRoofRaycastExclusions()
+	elseif config and (config.Id == "Wall" or config.Id == "Door") then
+		extraExcluded = getEdgeRaycastExclusions()
+	end
 	return Workspace:Raycast(
 		ray.Origin,
 		ray.Direction * RAY_LENGTH,
@@ -520,6 +544,34 @@ local function findCharacterAncestor(instance)
 	return nil
 end
 
+local function snapEdgeToFloor(floor, config, worldPosition)
+	if not floor or not floor.PrimaryPart then
+		return nil
+	end
+	local floorConfig = getConfig(floor:GetAttribute("StructureId"))
+	if not floorConfig or floorConfig.Id ~= "Floor" then
+		return nil
+	end
+	local localPoint = floor.PrimaryPart.CFrame:PointToObjectSpace(worldPosition)
+	local floorRotation = tonumber(floor:GetAttribute("RotationIndex")) or 0
+	local halfX, halfZ = floorConfig.Size.X / 2, floorConfig.Size.Z / 2
+	local distanceToXEdge = halfX - math.abs(localPoint.X)
+	local distanceToZEdge = halfZ - math.abs(localPoint.Z)
+	local x, z, placementRotation
+	local inset = (tonumber(config.Size.Z) or 0) / 2
+	if distanceToZEdge <= distanceToXEdge then
+		z = (localPoint.Z >= 0 and 1 or -1) * (halfZ - inset)
+		x = 0
+		placementRotation = floorRotation % 2
+	else
+		x = (localPoint.X >= 0 and 1 or -1) * (halfX - inset)
+		z = 0
+		placementRotation = (floorRotation + 1) % 4
+	end
+	local edgePoint = floor.PrimaryPart.CFrame:PointToWorldSpace(Vector3.new(x, 0, z))
+	return edgePoint.X, edgePoint.Z, placementRotation
+end
+
 local function validatePlacementSupport(config, supportPart, snappedX, snappedZ, placementRotationIndex)
 	if findCharacterAncestor(supportPart) then
 		return false, "Impossible de construire sur un personnage."
@@ -536,21 +588,24 @@ local function validatePlacementSupport(config, supportPart, snappedX, snappedZ,
 		if placementType == "Ground" or placementType == "Surface" then
 			return true, nil
 		end
-		return false, "Cette pièce doit être fixée à une fondation ou à un sol."
+		return false, "Cette pièce doit être fixée à un sol."
 	end
 
 	local supportConfig = getConfig(supportStructure:GetAttribute("StructureId"))
 	if not supportConfig or not supportStructure:IsA("Model") or not supportStructure.PrimaryPart then
 		return false, "Support de construction invalide."
 	end
+	if placementType == "Ground" and (config.Id == "Wall" or config.Id == "Door") then
+		return true, nil
+	end
 	if supportStructure:GetAttribute("OwnerUserId") ~= player.UserId then
-		return false, "Cette fondation ne t'appartient pas."
+		return false, "Ce sol ne t'appartient pas."
 	end
 	if placementType == "Ground" then
 		return false, "Cette pièce doit être posée directement sur le terrain."
 	end
-	if supportConfig.Id ~= "Foundation" and supportConfig.Id ~= "Floor" then
-		return false, "Utilise une fondation ou un sol comme support."
+	if supportConfig.Id ~= "Floor" then
+		return false, "Utilise un sol comme support."
 	end
 
 	local root = supportStructure.PrimaryPart
@@ -562,21 +617,17 @@ local function validatePlacementSupport(config, supportPart, snappedX, snappedZ,
 	local tolerance = config.GridSize / 2 + 0.2
 	local insideSupport = math.abs(localPoint.X) <= halfX + tolerance
 		and math.abs(localPoint.Z) <= halfZ + tolerance
-	if not insideSupport then
+	-- Edge pieces are anchored on the perimeter, so their snapped point may sit
+	-- just outside the floor's footprint. The edge-specific check below is the
+	-- correct boundary check for walls and doors.
+	if placementType ~= "Edge" and not insideSupport then
 		return false, "Le point de fixation dépasse du support."
 	end
 
-	if placementType == "Foundation" then
-		if supportConfig.Id ~= "Foundation" then
-			return false, "Le sol doit être posé directement sur une fondation."
-		end
+	if placementType == "Roof" then
 		local centered = math.abs(localPoint.X) <= tolerance
 			and math.abs(localPoint.Z) <= tolerance
-		return centered, centered and nil or "Le sol doit être centré sur la fondation."
-	elseif placementType == "Roof" then
-		local centered = math.abs(localPoint.X) <= tolerance
-			and math.abs(localPoint.Z) <= tolerance
-		return centered, centered and nil or "Centre le toit sur la fondation."
+		return centered, centered and nil or "Centre le toit sur le sol."
 	elseif placementType == "Edge" then
 		local onEdgeX = math.abs(math.abs(localPoint.X) - halfX) <= tolerance
 		local onEdgeZ = math.abs(math.abs(localPoint.Z) - halfZ) <= tolerance
@@ -709,7 +760,12 @@ local function hasBlockingCollision(config, placementCFrame, supportPart)
 	end
 	local supportStructure = supportPart and findBuildingAncestor(supportPart)
 	if supportStructure then
-		table.insert(excluded, supportStructure)
+		local isGroundWall = (config.Id == "Wall" or config.Id == "Door")
+			and config.PlacementType == "Ground"
+		local supportId = supportStructure:GetAttribute("StructureId")
+		if not isGroundWall or supportId == "Floor" then
+			table.insert(excluded, supportStructure)
+		end
 	elseif supportPart then
 		table.insert(excluded, supportPart)
 	end
@@ -787,13 +843,18 @@ local function updatePlacementPreview()
 	local gridSize = math.max(0.1, tonumber(config.GridSize) or 2)
 	local snappedX = math.round(aimResult.Position.X / gridSize) * gridSize
 	local snappedZ = math.round(aimResult.Position.Z / gridSize) * gridSize
+	local placementRotationIndex = rotationIndex
 	local rayHeight = math.max(12, config.Size.Y + 4)
+	local raycastExclusions
+	if config.PlacementType == "Roof" then
+		raycastExclusions = getRoofRaycastExclusions()
+	elseif config.Id == "Wall" or config.Id == "Door" then
+		raycastExclusions = getEdgeRaycastExclusions()
+	end
 	local result = Workspace:Raycast(
 		Vector3.new(snappedX, aimResult.Position.Y + rayHeight, snappedZ),
 		Vector3.new(0, -(rayHeight + 8), 0),
-		makeRaycastParams(
-			config.PlacementType == "Roof" and getRoofRaycastExclusions() or nil
-		)
+		makeRaycastParams(raycastExclusions)
 	)
 	if not result then
 		currentPlacementPosition = nil
@@ -809,11 +870,7 @@ local function updatePlacementPreview()
 	then
 		local supportConfig = getConfig(supportStructure:GetAttribute("StructureId"))
 		if supportConfig then
-			if config.PlacementType == "Foundation" then
-				baseY = supportStructure.PrimaryPart.Position.Y
-					+ supportConfig.Size.Y
-					- config.Size.Y
-			elseif config.PlacementType == "Edge" then
+			if config.PlacementType == "Edge" then
 				baseY = supportStructure.PrimaryPart.Position.Y + supportConfig.Size.Y
 			elseif config.PlacementType == "Roof" then
 				baseY = supportStructure.PrimaryPart.Position.Y
@@ -825,9 +882,10 @@ local function updatePlacementPreview()
 	local position = Vector3.new(snappedX, baseY, snappedZ)
 	local rotationStep = tonumber(config.RotationStep) or 90
 	local placementCFrame = CFrame.new(position)
-		* CFrame.Angles(0, math.rad(rotationIndex * rotationStep), 0)
+		* CFrame.Angles(0, math.rad(placementRotationIndex * rotationStep), 0)
 
 	currentPlacementPosition = position
+	currentPlacementRotationIndex = placementRotationIndex
 	previewModel:PivotTo(placementCFrame)
 	setPreviewShown(true)
 
@@ -848,7 +906,7 @@ local function updatePlacementPreview()
 		result.Instance,
 		snappedX,
 		snappedZ,
-		rotationIndex
+		placementRotationIndex
 	)
 	if not validSupport then
 		updatePreviewValidity(false, supportReason)
@@ -880,13 +938,7 @@ local function updatePlacementPreview()
 		updatePreviewValidity(false, "Équipe un marteau dans la barre rapide.")
 		return
 	end
-	if not canAfford(config) then
-		local missing = getMissingResources(config)
-		updatePreviewValidity(false, "Ressources manquantes : " .. table.concat(missing, ", "))
-		return
-	end
-
-	updatePreviewValidity(true, "Position valide — clic gauche pour construire.")
+	updatePreviewValidity(true, "Position valide — clic droit pour construire.")
 end
 
 local function clearTarget()
@@ -1089,6 +1141,12 @@ local function submitPlacement()
 	if requestPending or currentMode ~= MODE_PLACE then
 		return
 	end
+	local config = getSelectedConfig()
+	if config and not canAfford(config) then
+		local missing = getMissingResources(config)
+		showFeedback("Ressources manquantes : " .. table.concat(missing, ", "), false)
+		return
+	end
 	if not currentPlacementValid or not currentPlacementPosition then
 		showFeedback(
 			currentPlacementReason ~= "" and currentPlacementReason or "Placement impossible.",
@@ -1099,7 +1157,7 @@ local function submitPlacement()
 
 	local structureId = selectedStructureId
 	local position = currentPlacementPosition
-	local submittedRotationIndex = rotationIndex
+	local submittedRotationIndex = currentPlacementRotationIndex
 	requestPending = true
 	placementStatusLabel.Text = "Construction demandée au serveur..."
 	placementStatusLabel.TextColor3 = TEXT
@@ -1331,6 +1389,61 @@ local function createInterface()
 	controls.TextColor3 = TEXT
 	controls.TextXAlignment = Enum.TextXAlignment.Center
 
+	local manualButton = createButton(screenGui, "SurvivalManual", "MANUEL [H]")
+	manualButton.AnchorPoint = Vector2.new(1, 0)
+	manualButton.Position = UDim2.new(1, -20, 0, 108)
+	manualButton.Size = UDim2.fromOffset(125, 34)
+	manualButton.TextSize = 10
+	manualPanel = Instance.new("Frame")
+	manualPanel.Name = "SurvivalManualConstruction"
+	manualPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	manualPanel.Position = UDim2.fromScale(0.5, 0.5)
+	manualPanel.Size = UDim2.new(0.8, 0, 0, 330)
+	manualPanel.BackgroundColor3 = PANEL
+	manualPanel.BorderSizePixel = 0
+	manualPanel.Visible = false
+	manualPanel.Parent = screenGui
+	createCorner(manualPanel, 10)
+	createStroke(manualPanel, STROKE, 1, 0.05)
+	local manualTitle = createLabel(manualPanel, "Title", "MANUEL DE SURVIE — CONSTRUCTION")
+	manualTitle.Position = UDim2.fromOffset(18, 12)
+	manualTitle.Size = UDim2.new(1, -36, 0, 28)
+	manualTitle.Font = Enum.Font.GothamBold
+	manualTitle.TextSize = 16
+	manualTitle.TextXAlignment = Enum.TextXAlignment.Left
+	local manualText = createLabel(manualPanel, "Instructions", "")
+	manualText.Position = UDim2.fromOffset(18, 48)
+	manualText.Size = UDim2.new(1, -36, 1, -104)
+	manualText.Font = Enum.Font.Gotham
+	manualText.TextSize = 13
+	manualText.TextWrapped = true
+	manualText.TextYAlignment = Enum.TextYAlignment.Top
+	manualText.TextXAlignment = Enum.TextXAlignment.Left
+	manualText.Text = table.concat({
+		"• Ctrl + molette : choisir une construction. La molette seule reste reservee au hub de ressources.",
+		"• Clic droit : construire à l'emplacement de l'aperçu.",
+		"• R : tourner une pièce.",
+		"• T : réparer une structure visée.",
+		"• X : détruire une structure visée.",
+		"• Les sols suivent une grille commune. Pour un mur ou une porte, vise une case de sol : le côté le plus proche du curseur détermine le bord d'accrochage.",
+		"• Un bord déjà occupé ne peut pas recevoir un second mur. Vise la case de sol voisine pour prolonger le mur ou former un angle.",
+		"",
+		"CONSTRUCTIONS DISPONIBLES :",
+	}, "\n")
+	for _, config in ipairs(structures) do
+		manualText.Text ..= string.format("\n%s — %s", config.DisplayName, formatCost(config))
+	end
+	local closeManual = createButton(manualPanel, "Close", "FERMER")
+	closeManual.AnchorPoint = Vector2.new(1, 1)
+	closeManual.Position = UDim2.new(1, -16, 1, -14)
+	closeManual.Size = UDim2.fromOffset(100, 34)
+	closeManual.Activated:Connect(function()
+		manualPanel.Visible = false
+	end)
+	manualButton.Activated:Connect(function()
+		manualPanel.Visible = not manualPanel.Visible
+	end)
+
 	touchActions = Instance.new("Frame")
 	touchActions.Name = "TouchBuildingActions"
 	touchActions.AnchorPoint = Vector2.new(1, 0.5)
@@ -1408,7 +1521,7 @@ function BuildingController:SetActive(shouldActivate)
 		return
 	end
 	isActive = shouldActivate
-	catalogPanel.Visible = isActive
+	catalogPanel.Visible = false
 	touchActions.Visible = isActive and UserInputService.TouchEnabled
 	toggleButton.Text = isActive and "FERMER [B]" or "CONSTRUIRE [B]"
 	toggleButton.BackgroundColor3 = isActive and PANEL_HOVER or BLACK
@@ -1441,7 +1554,9 @@ function BuildingController:BindInputs()
 	ContextActionService:BindActionAtPriority(
 		BUILDING_WHEEL_ACTION,
 		function(_actionName, inputState, inputObject)
-			if not isActive or UserInputService:GetFocusedTextBox() then
+			local controlHeld = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+				or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+			if not isActive or not controlHeld or UserInputService:GetFocusedTextBox() then
 				return Enum.ContextActionResult.Pass
 			end
 			if inputState == Enum.UserInputState.Change then
@@ -1454,7 +1569,7 @@ function BuildingController:BindInputs()
 			return Enum.ContextActionResult.Sink
 		end,
 		false,
-		Enum.ContextActionPriority.High.Value,
+		Enum.ContextActionPriority.High.Value + 2,
 		Enum.UserInputType.MouseWheel
 	)
 
@@ -1469,7 +1584,11 @@ function BuildingController:BindInputs()
 			self:SetActive(false)
 			return
 		end
-		if isActive and input.UserInputType == Enum.UserInputType.MouseButton1 then
+		local actionClick = currentMode == MODE_PLACE
+			and input.UserInputType == Enum.UserInputType.MouseButton2
+			or currentMode ~= MODE_PLACE
+				and input.UserInputType == Enum.UserInputType.MouseButton1
+		if isActive and actionClick then
 			local overButton, overPlayerGui = getPointerGuiState(input.Position)
 			if not overButton and (not gameProcessedEvent or overPlayerGui) then
 				performCurrentAction()
@@ -1480,6 +1599,10 @@ function BuildingController:BindInputs()
 			return
 		end
 
+		if input.KeyCode == Enum.KeyCode.H then
+			manualPanel.Visible = not manualPanel.Visible
+			return
+		end
 		if input.KeyCode == Enum.KeyCode.B or input.KeyCode == Enum.KeyCode.ButtonY then
 			self:SetActive(not isActive)
 			return
